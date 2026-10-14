@@ -1,5 +1,5 @@
 ---------------------------------------------------------------------------
--- THORN v23 — V «Event Horizon» КАТСЦЕНА (цикл ударов с разворота): гарант-удар с места -> мяч отскакивает на 16+ ст. вбок ->
+-- THORN v23 — V «Event Horizon» КАТСЦЕНА (цикл ударов с разворота): гарант-удар с места -> мяч отскакивает на ~20 ст. вбок ->
 -- спринт к мячу -> удар с разворота «IMPACT» -> мяч резко в соперника -> соперник падает -> мяч отскакивает на другую
 -- сторону -> бег обратно с разворотом (кнопки) -> удар снова. До 3 ударов; 1-й удар гарантирует 50% урона ульты. Клипы V_Magnus_Kick, V_Magnus_Turn, MX_Sprint.
 ---------------------------------------------------------------------------
@@ -57,63 +57,6 @@ do (function()
 			table.insert(k, NumberSequenceKeypoint.new(v[i], v[i + 1]))
 		end
 		return NumberSequence.new(k)
-	end
-
-	-- 1. синий поток энергии на ноге
-	local function footEnergy(foot)
-		local a = Instance.new("Attachment")
-		a.Name = "KZ_FootFX"
-		a.Parent = foot
-		local e = Instance.new("ParticleEmitter")
-		e.Texture = TEX_STREAK
-		e.Color = ENERGY_COL
-		e.LightEmission = 1
-		e.LightInfluence = 0
-		e.Size = ns(0, 0.5, 0.5, 2.0, 1, 0.3)
-		e.Transparency = ns(0, 0.1, 0.7, 0.3, 1, 1)
-		e.Lifetime = NumberRange.new(0.4)
-		e.Speed = NumberRange.new(15)
-		e.SpreadAngle = Vector2.new(35, 35)
-		e.Drag = 6
-		e.Orientation = Enum.ParticleOrientation.VelocityParallel
-		e.Rate = 70
-		e.Enabled = false
-		e.Parent = a
-		local a0 = Instance.new("Attachment")
-		a0.Position = Vector3.new(0, 0.35, 0)
-		a0.Parent = foot
-		local a1 = Instance.new("Attachment")
-		a1.Position = Vector3.new(0, -0.35, 0)
-		a1.Parent = foot
-		local tr = Instance.new("Trail")
-		tr.Attachment0, tr.Attachment1 = a0, a1
-		tr.Texture = TEX_STREAK
-		tr.Color = ENERGY_COL
-		tr.LightEmission = 1
-		tr.LightInfluence = 0
-		tr.Lifetime = 0.3
-		tr.WidthScale = ns(0, 2.2, 1, 0.3)
-		tr.Transparency = ns(0, 0, 0.8, 0.4, 1, 1)
-		tr.FaceCamera = true
-		tr.Enabled = false
-		tr.Parent = foot
-		return {
-			on = function(v)
-				e.Enabled = v
-				tr.Enabled = v
-			end,
-			burst = function(n)
-				e:Emit(n)
-			end,
-			destroy = function(after)
-				e.Enabled = false
-				tr.Enabled = false
-				Debris:AddItem(a, after or 0.6)
-				Debris:AddItem(a0, after or 0.6)
-				Debris:AddItem(a1, after or 0.6)
-				Debris:AddItem(tr, after or 0.6)
-			end,
-		}
 	end
 
 	-- 4. лепестки: burst-эмиттер (Rate 0)
@@ -331,82 +274,6 @@ do (function()
 		Debris:AddItem(folder, 2.5 / 30)
 	end
 
-	-- 8. аура героя: медленно поднимающиеся лепестки и энергия
-	local function heroAura(hrp)
-		local a = Instance.new("Attachment")
-		a.Name = "KZ_Aura"
-		a.Position = Vector3.new(0, -1.2, 0)
-		a.Parent = hrp
-		local e1 = petalSoft(a, 10, 1.5, 2.5, 2.2)
-		local e2 = Instance.new("ParticleEmitter")
-		e2.Texture = TEX_STREAK
-		e2.Color = ColorSequence.new(BLUE, VIOLET)
-		e2.LightEmission = 1
-		e2.LightInfluence = 0
-		e2.Orientation = Enum.ParticleOrientation.VelocityParallel
-		e2.Size = ns(0, 0.3, 0.5, 0.8, 1, 0.1)
-		e2.Transparency = ns(0, 0.3, 1, 1)
-		e2.Lifetime = NumberRange.new(2, 3)
-		e2.Speed = NumberRange.new(1, 2)
-		e2.SpreadAngle = Vector2.new(25, 25)
-		e2.EmissionDirection = Enum.NormalId.Top
-		e2.Acceleration = Vector3.new(0, 1.5, 0)
-		e2.Rate = 10
-		e2.Parent = a
-		return {
-			stop = function()
-				e1.Enabled = false
-				e2.Enabled = false
-				Debris:AddItem(a, 3.2)
-			end,
-		}
-	end
-
-
-	-- эмиттер-аура (мягкое свечение, стандартная текстура частиц)
-	local function glowEmitter(parent, c0, c1, s0, s1, s2, life, rate, speed, dirTop)
-		local e = Instance.new("ParticleEmitter")
-		e.Color = ColorSequence.new(c0, c1)
-		e.LightEmission = 1
-		e.LightInfluence = 0
-		e.Size = ns(0, s0, 0.4, s1, 1, s2)
-		e.Transparency = ns(0, 0.2, 0.7, 0.4, 1, 1)
-		e.Lifetime = NumberRange.new(life * 0.7, life)
-		e.Speed = NumberRange.new(speed * 0.5, speed)
-		e.SpreadAngle = Vector2.new(dirTop and 30 or 180, dirTop and 30 or 180)
-		if dirTop then
-			e.EmissionDirection = Enum.NormalId.Top
-		end
-		e.Drag = 3
-		e.Rate = rate
-		e.Parent = parent
-		return e
-	end
-	-- след мяч -> правая стопа (Trail между attachment на мяче и на стопе)
-	local function ballFootTrail(ballCore, foot)
-		local a0 = Instance.new("Attachment")
-		a0.Parent = ballCore
-		local a1 = Instance.new("Attachment")
-		a1.Parent = foot
-		local tr = Instance.new("Trail")
-		tr.Attachment0, tr.Attachment1 = a0, a1
-		tr.Texture = TEX_STREAK
-		tr.Color = ColorSequence.new(BLUE, VIOLET)
-		tr.Lifetime = 0.3
-		tr.LightEmission = 1
-		tr.LightInfluence = 0
-		tr.FaceCamera = true
-		tr.Transparency = ns(0, 0.1, 0.7, 0.5, 1, 1)
-		tr.Parent = ballCore
-		return function()
-			tr.Enabled = false
-			Debris:AddItem(tr, 0.35)
-			Debris:AddItem(a0, 0.35)
-			Debris:AddItem(a1, 0.35)
-		end
-	end
-
-
 	-- горизонтальные полосы
 	local function hbars()
 		local gui = Instance.new("ScreenGui")
@@ -436,41 +303,6 @@ do (function()
 		}
 	end
 
-	local function makeTrack(markers)
-		local ev, fired = {}, {}
-		local track = {}
-		function track:GetMarkerReachedSignal(name)
-			ev[name] = ev[name] or Instance.new("BindableEvent")
-			return ev[name].Event
-		end
-		function track:fire(name)
-			if fired[name] then
-				return
-			end
-			fired[name] = true
-			if player:GetAttribute("BX_dbg") then
-				print("[KZC] marker", name, os.clock())
-			end
-			if ev[name] then
-				ev[name]:Fire()
-			end
-		end
-		function track:step(t)
-			for name, mt in pairs(markers) do
-				if t >= mt then
-					track:fire(name)
-				end
-			end
-		end
-		function track:destroy()
-			for _, e in pairs(ev) do
-				e:Destroy()
-			end
-		end
-		return track
-	end
-
-
 	-- большая вспышка на мяче: 0 -> 8 -> 0
 	local function bigFlash(pos)
 		local p = Instance.new("Part")
@@ -492,6 +324,24 @@ do (function()
 		end)
 		Debris:AddItem(p, 0.25)
 		ballFlash(pos) -- брызги-штрихи + малая вспышка
+	end
+
+	-- абстрактные энергетические осколки при попадании (не части тела)
+	local function shards(pos, fdir)
+		for i = 1, 9 do
+			local p = Instance.new("Part")
+			p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch = true, false, false, false
+			p.Material = Enum.Material.Neon
+			p.Color = i % 3 == 0 and Color3.fromRGB(220, 235, 255) or (i % 2 == 0 and BLUE or VIOLET)
+			p.Size = Vector3.new(0.12, 0.12, 0.7 + math.random() * 0.6)
+			local d = (fdir + Vector3.new(math.random() - 0.5, math.random() * 0.9 - 0.2, math.random() - 0.5) * 1.6)
+			d = d.Magnitude > 0.05 and d.Unit or Vector3.yAxis
+			p.CFrame = CFrame.lookAt(pos, pos + d)
+			p.Parent = fxRoot
+			local dist = 3 + math.random() * 3
+			tween(p, 0.35, { CFrame = CFrame.lookAt(pos + d * dist, pos + d * (dist + 1)), Size = Vector3.new(0.04, 0.04, 0.2), Transparency = 1 }, Enum.EasingStyle.Quad)
+			Debris:AddItem(p, 0.4)
+		end
 	end
 
 	-- надпись IMPACT: по центру, сине-фиолетовый градиент, pop 0 -> 1.2 -> 1, держится 0.5 с
@@ -541,7 +391,7 @@ do (function()
 		local XH = SN.X2H
 		local oldK, oldB = BXSMOOTH_K, BXCLIPBLEND
 		BXSMOOTH_K, BXCLIPBLEND = 26, 0.08
-		local track, rings, bar, camTween
+		local rings, bar, camTween, qteThread
 		local extra = {}
 		local RS_NAME = "KZCineV"
 		local hum, oldWS, oldJP, oldJH
@@ -662,7 +512,6 @@ do (function()
 				return CFrame.lookAt(E - fdir * 6 + fr * 2.2 + up * 1.8, E + up * 1)
 			end
 
-			track = makeTrack({})
 			local function att(parent)
 				local a = Instance.new("Attachment")
 				a.Parent = parent
@@ -798,7 +647,7 @@ do (function()
 			end
 
 			-----------------------------------------------------------------
-			-- ФАЗА 1: гарант-удар с места — мяч отскакивает вбок на 16+ ст.
+			-- ФАЗА 1: гарант-удар с места — мяч отскакивает вбок на ~20 ст.
 			-----------------------------------------------------------------
 			local B = SPOTS[1]
 			local k1 = unitFlat(B - spot.Position, dir)
@@ -813,6 +662,9 @@ do (function()
 				h.CFrame = yawCF(spot.Position, dir:Lerp(k1, sine(a)).Unit)
 				ball.at(bp0)
 				RunService.Heartbeat:Wait()
+			end
+			if player:GetAttribute("BX_dbg") then
+				print("[V] kick", os.clock())
 			end
 			contact(bp0, k1, false)
 			-- мяч: дугой далеко вбок, мягкий отскок на точку
@@ -874,6 +726,25 @@ do (function()
 				end
 				impactText()
 				contact(B, kd, true)
+				if player:GetAttribute("BX_dbg") then
+					print("[V] strike", strikes, os.clock())
+				end
+				if final then
+					-- финальный удар: особый ракурс сверху-сбоку и короткое замедление
+					local kr = kd:Cross(up)
+					stopTween()
+					Cam.mode = "hold"
+					camera.CFrame = CFrame.lookAt(B + kr * 5 + up * 7 - kd * 2.5, B + kd * 3)
+					camera.FieldOfView = 60
+					hitstop(0.2)
+					local hold = os.clock()
+					local hcf = h.CFrame
+					while os.clock() - hold < 0.2 do
+						h.CFrame = hcf
+						ball.at(B)
+						RunService.Heartbeat:Wait()
+					end
+				end
 				if strikes == 1 then
 					BX.title("Event Horizon", aura, 0.8)
 				end
@@ -895,6 +766,7 @@ do (function()
 				SN.iframe(aura, tp, "hit", ball)
 				SN.pop(aura, tp, final)
 				bigFlash(tp)
+				shards(tp, fdir)
 				do
 					local a = Instance.new("Attachment")
 					a.WorldPosition = tp
@@ -906,7 +778,11 @@ do (function()
 				-- урон: 1-й удар гарантирует половину ульты (27 из 54); 2-й и 3-й добавляют до 11 и 16 по качеству нажатия
 				local base = ({ 27, 11, 16 })[strikes] or 11
 				local rr = XH.ratio()
-				task.spawn(impact, aura, tp, math.floor(base * (strikes == 1 and 1 or (0.6 + 0.4 * rr))), g, { push = 1.5, big = true, boom = true, shake = 1 })
+				local dmg = math.floor(base * (strikes == 1 and 1 or (0.6 + 0.4 * rr)))
+				if player:GetAttribute("BX_dbg") then
+					print("[V] hit", strikes, "dmg", dmg, g, os.clock())
+				end
+				task.spawn(impact, aura, tp, dmg, g, { push = 1.5, big = true, boom = true, shake = 1 })
 				enemyFall(fdir, final)
 				if final then
 					break
@@ -918,7 +794,7 @@ do (function()
 				ball.launch(nextB, 1.1)
 				task.wait(0.25)
 				local qteDone, qres = false, nil
-				task.spawn(function()
+				qteThread = task.spawn(function()
 					qres = runBar(aura, {
 						duration = 1.0,
 						zones = { 0.7 },
@@ -941,8 +817,11 @@ do (function()
 				if res == "MISS" then
 					-- кнопка не прожата: цикл обрывается, мяч уходит мимо
 					sound("Tick", 0.6, 0.7)
+					-- камера уходит на соперника (герой и позиция боя — за камерой), чтобы возврат героя не был виден
+					tweenCam(shotEnemy(kickDir(B)), 0.3, 58)
 					ball.wait()
 					ball.drop()
+					task.wait(0.3)
 					break
 				end
 			end
@@ -981,6 +860,9 @@ do (function()
 			settle()
 			ball.kill()
 			XH.giveBall(ground(spot.Position + dir * 1.4), 0.4)
+			if player:GetAttribute("BX_dbg") then
+				print("[V] end", os.clock())
+			end
 		end)
 		pcall(function()
 			RunService:UnbindFromRenderStep(RS_NAME)
@@ -993,9 +875,6 @@ do (function()
 		end
 		if hum then
 			hum.WalkSpeed, hum.JumpPower, hum.JumpHeight = oldWS, oldJP, oldJH
-		end
-		if track then
-			track:destroy()
 		end
 		for _, a in ipairs(extra) do
 			if a.Parent then
@@ -1015,8 +894,21 @@ do (function()
 				dummyLocked = wasLocked
 			end)
 		end
-		if camera.CameraType == Enum.CameraType.Scriptable and not camShot then
-			camera.CameraType = Enum.CameraType.Custom
+		-- QTE этого скилла не должно пережить скилл (иначе его ответ попадёт в следующий)
+		if qteThread and coroutine.status(qteThread) ~= "dead" then
+			pcall(task.cancel, qteThread)
+			pcall(function()
+				U.qte.Visible = false
+			end)
+		end
+		-- при ошибке камера всегда возвращается владельцу: в бою — камере боя, вне боя — Custom
+		if not ok then
+			if battle.active then
+				SN.sideCam(1, 12, 2.5, 60, 5)
+			else
+				setShot(nil)
+				camera.CameraType = Enum.CameraType.Custom
+			end
 		end
 		BXSMOOTH_K, BXCLIPBLEND = oldK, oldB
 		if not ok then
