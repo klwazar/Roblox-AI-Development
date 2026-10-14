@@ -1,7 +1,7 @@
 ---------------------------------------------------------------------------
--- THORN v23 — V «Event Horizon» КАТСЦЕНА (Magnus-цикл): гарант-удар с места -> мяч отскакивает на 16+ ст. вбок ->
+-- THORN v23 — V «Event Horizon» КАТСЦЕНА (цикл ударов с разворота): гарант-удар с места -> мяч отскакивает на 16+ ст. вбок ->
 -- спринт к мячу -> удар с разворота «IMPACT» -> мяч резко в соперника -> соперник падает -> мяч отскакивает на другую
--- сторону -> бег обратно с разворотом (кнопки) -> удар снова. До 3 ударов. Клипы V_Magnus_Kick, V_Magnus_Turn, MX_Sprint.
+-- сторону -> бег обратно с разворотом (кнопки) -> удар снова. До 3 ударов; 1-й удар гарантирует 50% урона ульты. Клипы V_Magnus_Kick, V_Magnus_Turn, MX_Sprint.
 ---------------------------------------------------------------------------
 do (function()
 	local NOVA = "Thorn Comet"
@@ -11,7 +11,8 @@ do (function()
 	local KICK_CONTACT = 0.47 -- V_Magnus_Kick (35 к.)
 	local TURN_CONTACT = 0.307 -- V_Magnus_Turn (29 к.)
 	local SPRINT_CYCLE = 16 / 30
-	local SIDE_D, BACK_D = 16, 4 -- точки мяча: ±16 вбок и 4 назад от позиции боя (~23 ст. до цели)
+	local SIDE_D, BACK_D = 20, 4 -- точки мяча: ±20 вбок и 4 назад от позиции боя (отскок ~20 ст., удар с ~26)
+	local RUN1_T, RUN_BACK_T = 1.35, 1.3 -- бег к мячу и бег обратно
 	local MAX_STRIKES = 3
 	-- палитра (без красного)
 	local NAVY = Color3.fromRGB(20, 50, 150)
@@ -838,7 +839,7 @@ do (function()
 				ball.wait()
 				ball.at(B)
 			end)
-			local rdir, kd, stand = runToB(B, lookNow, 1.4)
+			local rdir, kd, stand = runToB(B, lookNow, RUN1_T)
 
 			while true do
 				strikes += 1
@@ -902,7 +903,8 @@ do (function()
 					pe:Emit(final and 80 or 45)
 					Debris:AddItem(a, 1.3)
 				end
-				local base = ({ 14, 16, 24 })[strikes] or 14
+				-- урон: 1-й удар гарантирует половину ульты (27 из 54); 2-й и 3-й добавляют до 11 и 16 по качеству нажатия
+				local base = ({ 27, 11, 16 })[strikes] or 11
 				local rr = XH.ratio()
 				task.spawn(impact, aura, tp, math.floor(base * (strikes == 1 and 1 or (0.6 + 0.4 * rr))), g, { push = 1.5, big = true, boom = true, shake = 1 })
 				enemyFall(fdir, final)
@@ -929,7 +931,7 @@ do (function()
 					qteDone = true
 				end)
 				B = nextB
-				rdir, kd, stand = runToB(B, kd, 1.5)
+				rdir, kd, stand = runToB(B, kd, RUN_BACK_T)
 				local w0 = os.clock()
 				while not qteDone and os.clock() - w0 < 0.6 do
 					RunService.Heartbeat:Wait()
