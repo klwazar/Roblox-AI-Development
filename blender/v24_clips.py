@@ -721,3 +721,153 @@ def build_preview4(kick, name, sprint_cs=1.0, sprint_frames=30):
     dst['bx_len'] = len(frames); dst['kick_start'] = sprint_frames + 1
     dst['contact'] = sprint_frames + K4_CONTACT
     return dst
+
+
+
+# ======================================================================
+# v5 (19.10, owner review #3): more expressive coil / whip / finish.
+#  finish='run'  : after the kick the player carries on into a jog (no return to neutral)
+#  finish='pose' : held, asymmetric finishing pose facing past the target
+#  The turn kick (turn=90) gets a deeper pelvis-shoulder coil (X-factor ~ 28 deg),
+#  lower weight on the plant leg, lean onto the plant side, and a held high finish.
+# ======================================================================
+K5_ROWS = {
+ 'straight': [
+  (0.000, -14,   0, 0,  -0.35, (0, 0, 0),    [-35, 0, 10], 80, [50, 0, -10], 80),
+  (0.100, -8,  -10, 4,  -0.42, (0, 5, 0),    [-30, 0, 12], 55, [45, 0, -25], 55),
+  (0.167, -4,  -24, 7,  -0.54, (0, 10, -2),  [-25, 0, 15], 35, [50, 0, -50], 32),
+  (0.233, -1,  -44, 11, -0.58, (-2, 18, -3), [12, 0, 24], 48, [65, 0, -80], 24),
+  (0.300, -2,  -56, 14, -0.60, (-3, 24, -4), [25, 0, 26], 48, [68, 0, -92], 20),
+  (0.367, -11, -16, 15, -0.64, (-7, 7, -2),  [-12, 0, 22], 35, [28, 0, -92], 20),
+  (0.400, -15,  20, 13, -0.64, (-9, -9, 0),  [-40, 0, 22], 30, [-5, 0, -82], 20),
+  (0.467,  0,   40, 10, -0.48, (-2, -13, 2), [-15, 0, 18], 50, [-32, 0, -62], 30),
+  (0.533, 12,   50, 7,  -0.34, (3, -12, 2),  [45, 0, 12], 68, [-42, 0, -48], 40),
+  (0.633,  2,   30, 3,  -0.40, (0, -6, 0),   [30, 0, 12], 60, [-10, 0, -30], 50),
+  (0.733, -10,  10, 0,  -0.38, (0, 4, 0),    [-35, 0, 10], 80, [45, 0, -10], 80),
+  (0.967, -12,  -4, 0,  -0.38, (0, -4, 0),   [40, 0, 10], 80, [-35, 0, -10], 80),
+  (1.200, -12,   4, 0,  -0.38, (0, 4, 0),    [-35, 0, 10], 80, [45, 0, -10], 80),
+  (1.433, -12,  -4, 0,  -0.38, (0, -4, 0),   [40, 0, 10], 80, [-35, 0, -10], 80),
+ ],
+ 'turn': [
+  (0.000, -14,   0, 0,  -0.35, (0, 0, 0),    [-35, 0, 10], 80, [50, 0, -10], 80),
+  (0.100, -8,  -10, 4,  -0.45, (0, 6, 0),    [-30, 0, 12], 55, [48, 0, -25], 55),
+  (0.167, -2,  -26, 10, -0.60, (2, 12, -3),  [-25, 0, 15], 35, [50, 0, -50], 30),
+  (0.233,  0,  -50, 16, -0.68, (0, 22, -5),  [15, 0, 25], 50, [70, 0, -80], 25),
+  (0.300, -2,  -62, 18, -0.68, (-2, 28, -6), [30, 0, 28], 50, [75, 0, -95], 20),
+  (0.367, -12, -18, 16, -0.60, (-8, 8, -3),  [-15, 0, 22], 35, [30, 0, -95], 20),
+  (0.400, -16,  20, 14, -0.55, (-10, -10, 0),[-45, 0, 22], 30, [-5, 0, -85], 20),
+  (0.467, -2,   44, 10, -0.40, (-2, -14, 3), [-20, 0, 20], 50, [-35, 0, -65], 30),
+  (0.533, 12,   58, 6,  -0.25, (4, -14, 4),  [45, 0, 15], 70, [-45, 0, -50], 40),
+  (0.633, 10,   60, 4,  -0.30, (3, -12, 3),  [45, 0, 15], 70, [-40, 0, -50], 40),
+  (0.767, -4,   46, 2,  -0.45, (0, -8, 0),   [20, 0, 15], 50, [-25, 0, -40], 45),
+  (0.933, -6,   34, 0,  -0.38, (0, -6, 0),   [10, 0, 18], 40, [-20, 0, -35], 35),
+  (1.200, -3,   28, 0,  -0.30, (2, -4, 0),   [12, 0, 20], 30, [-18, 0, -30], 30),
+  (1.433, -2,   26, 0,  -0.28, (2, -4, 0),   [10, 0, 22], 28, [-16, 0, -32], 28),
+ ]}
+K5_WB = [(0.0, 1.0), (0.100, 0.92), (0.167, 0.78), (0.233, 0.58), (0.300, 0.42), (0.367, 0.18), (0.400, 0.10),
+         (0.467, 0.06), (0.533, 0.04), (0.633, 0.03), (0.767, 0.02), (0.933, 0.0), (1.5, 0.0)]
+K5_SPEED = {'run': [(1, 0.43), (6, 0.34), (12, 0.18), (14, 0.17), (20, 0.2), (28, 0.25), (44, 0.3)],
+            'pose': [(1, 0.43), (6, 0.34), (12, 0.18), (14, 0.17), (20, 0.12), (26, 0.06), (32, 0.02), (36, 0.0), (44, 0.0)]}
+
+def k5_keys(turn, style):
+    K = []
+    for t, rx, rb, rz, py, w, RS, RE, LS, LE in K5_ROWS[style]:
+        wb = _lin([(int(round(a * 1000)), b) for a, b in K5_WB], int(round(t * 1000)))
+        yaw = rb - turn * wb
+        ny = max(-35, min(35, -0.5 * (yaw + w[1])))
+        K.append((t, {'Root': [rx, yaw, rz, 0, py, 0], 'Waist': list(w), 'Neck': [-14 if t < 0.45 else -4, ny, 0],
+                      'RS': RS, 'RE': [RE], 'LS': LS, 'LE': [LE], 'RW': [-10], 'LW': [-10]}))
+    return K
+
+def k5_torso_path(turn, finish, n=K4_N, anchor=(-0.05, -0.75), af=12):
+    pos = {1: Vector((0, 0, 0))}
+    for f in range(2, n + 1):
+        a = turn * _lin(K4_HEAD_W, f - 0.5)
+        pos[f] = pos[f - 1] + _dir(a) * _lin(K5_SPEED[finish], f - 0.5)
+    off = Vector((anchor[0], anchor[1], 0)) - pos[af]
+    return {f: pos[f] + off for f in pos}
+
+def build_kick5(name, turn=0.0, finish='run', style='straight', phase=13.5):
+    global FOOT_FWD_FN
+    H = lambda f: _dir(turn * _lin(K4_HEAD_W, f))
+    def _fwd(side, f):
+        if side == 'Right':
+            if f <= 4: return H(1)
+            if f >= 23: return H(23)
+            return None
+        if 6 <= f <= 17: return Vector((0, 1, 0))
+        if f < 6: return None
+        return H(20)
+    FOOT_FWD_FN = _fwd
+    act = bxanim.make_clip(name, k5_keys(turn, style), base=SOCCER, lag=True)
+    n = int(act['bx_len'])
+    blend_entry_from_sprint(act, phase, nblend=3)
+    RIG.animation_data.action = act
+    LT = bpy.data.objects['LowerTorso']
+    TP = k5_torso_path(turn, finish, n)
+    for _ in range(3):
+        for f in range(1, n + 1):
+            frame(f)
+            w = LT.matrix_world.translation
+            e = TP[f] - Vector((w.x, w.y, 0))
+            b = pb('LowerTorso'); b.location.x += e.x; b.location.z -= e.y
+            b.keyframe_insert('location', frame=f, group='LowerTorso')
+    for fc in bxanim._fcurves(act):
+        if 'LowerTorso' in fc.data_path and 'location' in fc.data_path:
+            for kp in fc.keyframe_points:
+                kp.interpolation = 'LINEAR'
+    Z = ANKLE_Z
+    V = lambda v, z: Vector((v.x, v.y, z))
+    right = lambda d: Vector((d.y, -d.x, 0))
+    def step(f, side, fwd=0.35, lat=0.42):
+        d = H(f); return V(TP[f] + d * fwd + right(d) * (lat if side == 'R' else -lat), Z)
+    d1 = H(1)
+    RF1 = V(TP[1] + d1 * 0.6 + right(d1) * 0.48, Z)
+    LPL = Vector((-0.45, -0.3, Z))
+    if finish == 'run':
+        R1, L1, L2, R2, L3 = step(23, 'R', 0.45), step(20, 'L', 0.25), step(30, 'L', 0.45), step(37, 'R', 0.45), step(44, 'L', 0.45)
+        pins = {'Right': [(1, 4, RF1), (23, 27, R1), (37, 41, R2)],
+                'Left': [(6, 17, LPL), (20, 23, L1), (30, 34, L2), (44, n, L3)]}
+        land_r = R1
+    else:
+        R1 = step(24, 'R', 0.65, 0.35)
+        L1 = step(21, 'L', 0.2)
+        dE = H(n)
+        L2 = V(TP[n] - dE * 0.55 - right(dE) * 0.42, Z)          # back foot of the finishing stance
+        pins = {'Right': [(1, 4, RF1), (24, n, R1)], 'Left': [(6, 17, LPL), (21, 27, L1), (31, n, L2)]}
+        land_r = R1
+    pin_feet(act, pins, n)
+    d3 = H(3)
+    foot_path(act, 'Left', [(1, V(TP[1] - d1 * 1.05 - right(d1) * 0.45, 1.0), 0),
+                            (3, V(TP[3] - d3 * 0.4 - right(d3) * 0.46, 0.95), 0),
+                            (5, V((TP[5] + LPL) * 0.5 + Vector((0, -0.2, 0)), 0.5), 5), (6, LPL, 0)])
+    b9, b10 = H(9), H(10)
+    B = Vector((0.38, 0.0, 0))
+    deep = 1.15 if turn else 1.0
+    lf = 23 if finish == 'run' else 24
+    foot_path(act, 'Right', [
+        (4, RF1, 0),
+        (5, V(TP[5] - H(5) * 0.55 + right(H(5)) * 0.48, 0.45), 15),
+        (7, V(TP[7] - H(7) * 1.2 + right(H(7)) * 0.5, 1.2), 10),
+        (9, V(B - b9 * 2.15 * deep + right(b9) * 0.4, 2.15), 0),   # heel high behind the coiled hip (knee folded)
+        (10, V(B - b10 * 2.05 * deep + right(b10) * 0.35, 1.6), -20),
+        (11, Vector((0.47, -2.3, 0.85)), -40),
+        (12, Vector((0.45, -1.55, 0.42)), -55),                    # knee still folded -> snap
+        (13, Vector((0.42, -0.3, 0.6)), -65),                      # CONTACT
+        (14, Vector((0.32, 0.75, 1.2)), -55),
+        (15, Vector((0.18, 1.1, 1.9)), -45),
+        (17, Vector((-0.05, 1.4, 2.65)), -30),                     # high finish across the body
+        (19, Vector((0.0, 1.6, 2.5)), -20),
+        (21, V((Vector((0.15, 1.8, 0)) + land_r) * 0.5, 1.1), -5),
+        (lf, land_r, 0),
+    ])
+    if finish == 'run':                # right leg keeps running after its last contact (no drag)
+        dR = H(41)
+        foot_path(act, 'Right', [(41, R2, 0), (43, V(R2 - dR * 0.5, 0.55), 15), (n, V(R2 - dR * 0.6, 0.85), 20)])
+    FOOT_FWD_FN = None
+    act['contact_frame'] = 13
+    act['turn'] = turn
+    act['entry_sprint_phase'] = phase
+    act['tp1'] = list(TP[1][:2])
+    act['finish'] = finish
+    return act
