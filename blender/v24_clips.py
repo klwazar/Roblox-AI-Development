@@ -384,3 +384,148 @@ def build_all_v2():
     s = build_run_stop_v2()
     t = build_turn_strike_v2()
     return s, t
+
+
+# ======================================================================
+# v3 (19.10, owner review): ONE continuous running kick, no stop.
+#   last stride (R stance) -> L plant beside ball -> pelvis/torso wind-up ->
+#   whip (knee snaps at contact) -> follow-through high -> momentum step-through.
+#   Conventions (probed): +Y forward, +X right, +Z up; Root rx + = lean back,
+#   ry + = turn left; RS/LS rx + = arm forward; RS rz + = right arm out, LS rz - = left arm out.
+# ======================================================================
+RK_N = 34
+RK_CONTACT = 12
+# pelvis forward speed (studs/frame) at key frames, linearly interpolated
+RK_VEL = [(1, 0.43), (6, 0.33), (12, 0.17), (16, 0.2), (22, 0.15), (34, 0.0)]
+RK_KEYS = [
+    (0.000, {'Root': [-14, 0, 0, 0, -0.35, 0], 'Waist': [0, 0, 0], 'Neck': [5, 0, 0],
+             'RS': [-35, 0, 10], 'RE': [80], 'LS': [50, 0, -10], 'LE': [80]}),
+    (0.167, {'Root': [-5, -15, 0, 0, -0.5, 0], 'Waist': [0, 5, 0], 'Neck': [-15, 8, 0],
+             'RS': [-15, 0, 10], 'RE': [25], 'LS': [30, 0, -45], 'LE': [30]}),
+    (0.267, {'Root': [-3, -32, 0, 0, -0.55, 0], 'Waist': [-2, 12, 0], 'Neck': [-25, 18, 0],
+             'RS': [-32, 0, 8], 'RE': [20], 'LS': [45, 0, -80], 'LE': [20]}),
+    (0.367, {'Root': [-12, 12, 0, 0, -0.62, 0], 'Waist': [-6, -6, 0], 'Neck': [-28, -6, 0],
+             'RS': [5, 0, 10], 'RE': [25], 'LS': [10, 0, -85], 'LE': [15]}),
+    (0.500, {'Root': [6, 26, 0, 0, -0.4, 0], 'Waist': [2, -6, 0], 'Neck': [-10, -12, 0],
+             'RS': [40, 0, 20], 'RE': [40], 'LS': [-25, 0, -70], 'LE': [30]}),
+    (0.700, {'Root': [-10, 10, 0, 0, -0.45, 0], 'Waist': [0, 0, 0], 'Neck': [-5, -4, 0],
+             'RS': [-10, 0, 20], 'RE': [40], 'LS': [20, 0, -30], 'LE': [40]}),
+    (0.900, {'Root': [-6, 2, 0, 0, -0.3, 0], 'Waist': [0, 0, 0], 'Neck': [-6, 0, 0],
+             'RS': [5, 0, 12], 'RE': [20], 'LS': [5, 0, -14], 'LE': [20]}),
+    (1.100, {'Root': [-4, 0, 0, 0, -0.2, 0], 'Waist': [0, 0, 0], 'Neck': [-6, 0, 0],
+             'RS': [5, 0, 10], 'RE': [15], 'LS': [5, 0, -10], 'LE': [15]}),
+]
+
+def _vel(f):
+    for (f0, v0), (f1, v1) in zip(RK_VEL, RK_VEL[1:]):
+        if f0 <= f <= f1:
+            return v0 + (v1 - v0) * (f - f0) / (f1 - f0)
+    return 0.0
+
+def build_run_kick(phase=None):
+    act = bxanim.make_clip('V_Run_Kick', RK_KEYS, base=SOCCER, lag=True)
+    n = int(act['bx_len'])
+    if phase is not None:
+        blend_entry_from_sprint(act, phase, nblend=3)
+    RIG.animation_data.action = act
+    LT = bpy.data.objects['LowerTorso']
+    # target torso y per frame (integrated velocity), corrected through Root location
+    P = {1: 0.0}
+    for f in range(2, n + 1):
+        P[f] = P[f - 1] + _vel(f - 0.5)
+    frame(1); y0 = LT.matrix_world.translation.y
+    for _ in range(3):
+        for f in range(1, n + 1):
+            frame(f)
+            err = y0 + P[f] - LT.matrix_world.translation.y
+            b = pb('LowerTorso'); b.location.z -= err
+            b.keyframe_insert('location', frame=f, group='LowerTorso')
+    for fc in bxanim._fcurves(act):
+        if 'LowerTorso' in fc.data_path and 'location' in fc.data_path:
+            for kp in fc.keyframe_points:
+                kp.interpolation = 'LINEAR'
+    T = {f: y0 + P[f] for f in P}           # torso world y
+    Yb = T[RK_CONTACT] + 0.75                 # ball centre y
+    Z = ANKLE_Z
+    V = lambda x, y, z: Vector((x, y, z))
+    RF1 = T[1] + 0.6                          # penultimate right step (sprint lands R ~0.6 ahead of torso)
+    LPL = V(-0.45, Yb - 0.3, Z)               # left plant beside ball
+    LND_L = V(-0.42, Yb + 1.05, Z)            # momentum hop: left lands
+    LND_R = V(0.38, Yb + 1.75, Z)             # right steps through
+    LEND = V(-0.4, LND_R.y + 0.15, Z)         # left closes the stance
+    pin_feet(act, {'Right': [(1, 4, V(0.48, RF1, Z)), (23, n, LND_R)],
+                   'Left': [(6, 16, LPL), (20, 25, LND_L), (30, n, LEND)]}, n)
+    foot_path(act, 'Left', [(1, V(-0.45, T[1] - 1.05, 1.0), 0), (3, V(-0.46, T[3] - 0.45, 0.95), 0),
+                            (5, V(-0.46, LPL.y - 0.45, 0.45), 5), (6, LPL, 0)])
+    foot_path(act, 'Left', [(16, LPL, 0), (18, V(-0.44, (LPL.y + LND_L.y) / 2, 0.55), 0), (20, LND_L, 0)])
+    foot_path(act, 'Left', [(25, LND_L, 0), (27, V(-0.42, (LND_L.y + LEND.y) / 2, 0.5), 0), (30, LEND, 0)])
+    foot_path(act, 'Right', [
+        (4, V(0.48, RF1, Z), 0),
+        (5, V(0.48, T[5] - 0.55, 0.4), 15),
+        (7, V(0.48, T[7] - 1.0, 0.95), 10),
+        (9, V(0.47, Yb - 2.3, 1.5), 0),          # max backswing: heel high behind
+        (10, V(0.46, Yb - 2.25, 0.95), -20),     # thigh drives, knee still folded
+        (11, V(0.44, Yb - 1.6, 0.5), -45),       # knee snaps open
+        (12, V(0.42, Yb - 0.72, 0.56), -60),     # CONTACT: ~27 st/s, instep behind ball centre
+        (13, V(0.35, Yb + 0.2, 1.0), -55),
+        (14, V(0.27, Yb + 0.75, 1.6), -45),
+        (16, V(0.15, Yb + 0.95, 2.05), -35),
+        (18, V(0.12, Yb + 1.15, 1.85), -20),
+        (20, V(0.25, Yb + 1.5, 0.95), -5),
+        (23, LND_R, 0),
+    ])
+    act['contact_frame'] = RK_CONTACT + 1   # measured: foot reaches the ball on frame 13 (peak whip speed)
+    act['ball_y'] = Yb
+    act['entry_sprint_phase'] = phase if phase is not None else -1
+    return act
+
+
+def build_preview_kick(name='BX_V24_Preview2', sprint_cs=1.0, sprint_frames=30, kick='BX_V_Run_Kick'):
+    """sprint (root advanced by foot-locked table) -> running kick; kick offset solved so the torso is continuous."""
+    import json
+    ADV = json.loads(bpy.data.texts['v24_sprint_adv'].as_string())
+    def adv_at(f0, f1):
+        d = 0.0; f = f0
+        while f < f1 - 1e-6:
+            i = int((f - 1) % 16); step = min(1 - ((f - 1) % 1), f1 - f)
+            d += ADV[i] * step; f += step
+        return d
+    ph = bpy.data.actions[kick].get('entry_sprint_phase', 1.0)
+    off = (ph - 1 - sprint_frames * sprint_cs) % 16
+    fs = [1 + ((k * sprint_cs + off) % 16) for k in range(sprint_frames)]
+    cum = [0.0]
+    for k in range(1, sprint_frames):
+        cum.append(cum[-1] + adv_at(fs[k - 1], fs[k - 1] + sprint_cs))
+    LT = bpy.data.objects['LowerTorso']
+    def torso_y(act, f, dy):
+        RIG.animation_data.action = bpy.data.actions[act]; SC.frame_set(int(f), subframe=f - int(f))
+        bpy.context.view_layer.update()
+        return LT.matrix_world.translation.y - dy   # location.z - dy  => world y + dy
+    # where the sprint torso would be one frame after its last frame
+    last = sprint_frames - 1
+    y_next = torso_y('BX_MX_Sprint', fs[last], 0) + cum[last] + adv_at(fs[last], fs[last] + sprint_cs)
+    y_kick1 = torso_y(kick, 1, 0)
+    kick_dy = y_next - y_kick1
+    seq = [('BX_MX_Sprint', fs[k], cum[k]) for k in range(sprint_frames)]
+    for f in range(1, int(bpy.data.actions[kick]['bx_len']) + 1):
+        seq.append((kick, f, kick_dy))
+    frames = [(snap(a, f), dy) for a, f, dy in seq]
+    old = bpy.data.actions.get(name)
+    if old:
+        bpy.data.actions.remove(old)
+    dst = bpy.data.actions.new(name); dst.use_fake_user = True
+    RIG.animation_data.action = dst
+    for i, (d, dy) in enumerate(frames):
+        for b, (q, l) in d.items():
+            p_ = pb(b); p_.rotation_quaternion = q
+            p_.keyframe_insert('rotation_quaternion', frame=i + 1, group=b)
+            if b == 'LowerTorso':
+                p_.location = Vector((l.x, l.y, l.z - dy))
+                p_.keyframe_insert('location', frame=i + 1, group=b)
+    for fc in bxanim._fcurves(dst):
+        for kp in fc.keyframe_points:
+            kp.interpolation = 'LINEAR'
+    dst['bx_len'] = len(frames)
+    dst['kick_start'] = sprint_frames + 1
+    dst['kick_dy'] = kick_dy
+    return dst
