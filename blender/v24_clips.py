@@ -529,3 +529,195 @@ def build_preview_kick(name='BX_V24_Preview2', sprint_cs=1.0, sprint_frames=30, 
     dst['kick_start'] = sprint_frames + 1
     dst['kick_dy'] = kick_dy
     return dst
+
+
+# ======================================================================
+# v4 (19.10, owner review #2): stronger pelvis/torso coil, bigger backswing,
+# arms in counter-phase, longer follow-through + 3 settling steps (44 fr),
+# and a TURNING variant (approach at TURN degrees to the kick line; the body
+# coils through the turn instead of the root just being rotated).
+# Kick frame: ball centre (0.38, 0, 0.62), kick direction +Y. Contact = frame 13.
+# Root ry + = turn left; rz + = lean left; rx + = lean back.
+# ======================================================================
+K4_N, K4_CONTACT = 44, 13
+K4_SPEED = [(1, 0.43), (6, 0.34), (12, 0.18), (14, 0.17), (20, 0.14), (28, 0.09), (36, 0.04), (44, 0.0)]
+K4_HEAD_W = [(1, 1.0), (6, 0.8), (10, 0.45), (13, 0.2), (20, 0.1), (44, 0.06)]    # travel-heading weight of TURN
+
+def _lin(tab, f):
+    if f <= tab[0][0]: return tab[0][1]
+    for (f0, v0), (f1, v1) in zip(tab, tab[1:]):
+        if f0 <= f <= f1:
+            return v0 + (v1 - v0) * (f - f0) / (f1 - f0)
+    return tab[-1][1]
+
+def k4_keys(turn):
+    # body yaw = straight-kick coil  - turn * remaining heading weight (pelvis turns WITH the run, then through the ball)
+    def ry(base, wb): return base - turn * wb
+    def neck_y(rootry, waisty): return max(-35, min(35, -0.5 * (rootry + waisty)))
+    rows = [
+        # t,   rx,  ry_base, wb,  rz,  py,    waist(rx,ry,rz), RS, RE, LS, LE, RW, LW
+        (0.000, -14,   0,  1.00,  0, -0.35, (0, 0, 0),    [-35, 0, 10], 80, [50, 0, -10], 80),
+        (0.100, -8,   -8,  0.90,  3, -0.42, (0, 4, 0),    [-30, 0, 12], 55, [45, 0, -25], 55),
+        (0.167, -4,  -20,  0.75,  6, -0.52, (0, 8, -2),   [-28, 0, 15], 35, [45, 0, -45], 35),
+        (0.233, -2,  -38,  0.55,  10, -0.56, (-2, 14, -3), [5, 0, 22], 45, [60, 0, -75], 25),
+        (0.300, -3,  -48,  0.40,  13, -0.58, (-3, 18, -4), [20, 0, 25], 45, [62, 0, -88], 20),
+        (0.367, -10, -15,  0.18,  14, -0.63, (-6, 6, -2),  [-10, 0, 20], 35, [25, 0, -90], 20),
+        (0.400, -14,  18,  0.10,  13, -0.64, (-8, -8, 0),  [-35, 0, 20], 30, [-5, 0, -80], 20),
+        (0.467, -2,   34,  0.06,  10, -0.50, (-2, -12, 2), [-10, 0, 18], 50, [-30, 0, -60], 30),
+        (0.533,  8,   42,  0.04,  8, -0.38, (2, -10, 2),  [40, 0, 12], 65, [-38, 0, -45], 40),
+        (0.633,  2,   28,  0.03,  4, -0.42, (0, -6, 0),   [30, 0, 12], 55, [-15, 0, -30], 45),
+        (0.733, -8,   14,  0.02,  0, -0.46, (0, -2, 0),   [-20, 0, 12], 45, [25, 0, -18], 50),
+        (0.933, -6,    4,  0.0,  -2, -0.36, (0, 0, 0),    [18, 0, 10], 35, [-15, 0, -12], 35),
+        (1.167, -5,    0,  0.0,   0, -0.28, (0, 0, 0),    [-8, 0, 10], 25, [8, 0, -10], 25),
+        (1.433, -4,    0,  0.0,   0, -0.20, (0, 0, 0),    [5, 0, 10], 15, [5, 0, -10], 15),
+    ]
+    K = []
+    for t, rx, rb, wb, rz, py, w, RS, RE, LS, LE in rows:
+        yaw = ry(rb, wb)
+        K.append((t, {'Root': [rx, yaw, rz, 0, py, 0], 'Waist': list(w), 'Neck': [-12 if t < 0.5 else -6, neck_y(yaw, w[1]), 0],
+                      'RS': RS, 'RE': [RE], 'LS': LS, 'LE': [LE], 'RW': [-10], 'LW': [-10]}))
+    return K
+
+def _dir(a):
+    return Vector((math.sin(math.radians(a)), math.cos(math.radians(a)), 0))
+
+def k4_torso_path(turn, n=K4_N, anchor=(-0.05, -0.75), af=12):
+    pos = {1: Vector((0, 0, 0))}
+    for f in range(2, n + 1):
+        a = turn * _lin(K4_HEAD_W, f - 0.5)
+        pos[f] = pos[f - 1] + _dir(a) * _lin(K4_SPEED, f - 0.5)
+    off = Vector((anchor[0], anchor[1], 0)) - pos[af]
+    return {f: pos[f] + off for f in pos}
+
+FOOT_FWD_FN = None
+_solve_leg_v2 = solve_leg
+def solve_leg(side, target, foot_fwd=None):
+    if foot_fwd is None and FOOT_FWD_FN is not None:
+        foot_fwd = FOOT_FWD_FN(side, SC.frame_current)
+    return _solve_leg_v2(side, target, foot_fwd)
+
+def build_kick4(name='V_Run_Kick', turn=0.0, phase=13.5):
+    global FOOT_FWD_FN
+    def _fwd(side, f):                 # planted feet keep a fixed heading (no pivot drift)
+        if side == 'Right':
+            if f <= 4: return _dir(turn * _lin(K4_HEAD_W, 1))
+            if f >= 23: return _dir(turn * _lin(K4_HEAD_W, 23))
+            return None                # swing: knee-pole orientation
+        if 6 <= f <= 17: return Vector((0, 1, 0))
+        if f < 6: return None
+        return _dir(turn * _lin(K4_HEAD_W, 20))
+    FOOT_FWD_FN = _fwd
+    act = bxanim.make_clip(name, k4_keys(turn), base=SOCCER, lag=True)
+    n = int(act['bx_len'])
+    blend_entry_from_sprint(act, phase, nblend=3)
+    RIG.animation_data.action = act
+    LT = bpy.data.objects['LowerTorso']
+    TP = k4_torso_path(turn, n)
+    for _ in range(3):
+        for f in range(1, n + 1):
+            frame(f)
+            w = LT.matrix_world.translation
+            e = TP[f] - Vector((w.x, w.y, 0))
+            b = pb('LowerTorso'); b.location.x += e.x; b.location.z -= e.y
+            b.keyframe_insert('location', frame=f, group='LowerTorso')
+    for fc in bxanim._fcurves(act):
+        if 'LowerTorso' in fc.data_path and 'location' in fc.data_path:
+            for kp in fc.keyframe_points:
+                kp.interpolation = 'LINEAR'
+    Z = ANKLE_Z
+    V = lambda v, z: Vector((v.x, v.y, z))
+    def heading(f): return _dir(turn * _lin(K4_HEAD_W, f))
+    def body(f):                         # body facing from the yaw keys (approx: same weights)
+        return heading(f)
+    def right(d): return Vector((d.y, -d.x, 0))
+    d1 = heading(1)
+    RF1 = V(TP[1] + d1 * 0.6 + right(d1) * 0.48, Z)
+    LPL = Vector((-0.45, -0.3, Z))
+    def step(f, side, fwd=0.35):
+        d = heading(f); return V(TP[f] + d * fwd + right(d) * (0.45 if side == 'R' else -0.45), Z)
+    RL1, LL1 = step(23, 'R', 0.55), step(20, 'L', 0.25)
+    LL2, RL2 = step(31, 'L', 0.35), step(37, 'R', 0.2)
+    pin_feet(act, {'Right': [(1, 4, RF1), (23, 33, RL1), (37, n, RL2)],
+                   'Left': [(6, 17, LPL), (20, 28, LL1), (31, n, LL2)]}, n)
+    d3 = heading(3)
+    foot_path(act, 'Left', [(1, V(TP[1] - d1 * 1.05 - right(d1) * 0.45, 1.0), 0),
+                            (3, V(TP[3] - d3 * 0.4 - right(d3) * 0.46, 0.95), 0),
+                            (5, V((TP[5] + LPL) * 0.5 + Vector((0, -0.2, 0)), 0.5), 5), (6, LPL, 0)])
+    # kicking leg: backswing follows the coiled body (behind it), then swings through the ball line
+    b9 = heading(9); b10 = heading(10)
+    B = Vector((0.38, 0.0, 0))
+    foot_path(act, 'Right', [
+        (4, RF1, 0),
+        (5, V(TP[5] - heading(5) * 0.55 + right(heading(5)) * 0.48, 0.45), 15),
+        (7, V(TP[7] - heading(7) * 1.15 + right(heading(7)) * 0.5, 1.15), 10),
+        (9, V(B - b9 * 2.45 + right(b9) * 0.35, 1.85), 0),        # high heel, far back
+        (10, V(B - b10 * 2.35 + right(b10) * 0.3, 1.25), -20),
+        (11, Vector((0.46, -2.05, 0.8)), -40),
+        (12, Vector((0.44, -1.4, 0.5)), -55),
+        (13, Vector((0.42, -0.5, 0.58)), -62),                    # CONTACT (~27 st/s)
+        (14, Vector((0.36, 0.3, 1.05)), -55),
+        (15, Vector((0.28, 0.9, 1.75)), -45),
+        (17, Vector((0.12, 1.3, 2.4)), -30),                      # high finish
+        (19, Vector((0.1, 1.5, 2.15)), -15),
+        (21, V((Vector((0.2, 1.7, 0)) + RL1) * 0.5, 1.0), -5),
+        (23, RL1, 0),
+    ])
+    act['contact_frame'] = K4_CONTACT + 1   # measured: foot meets the ball between fr 13 and 14 (closest on 14)
+    act['turn'] = turn
+    act['entry_sprint_phase'] = phase
+    act['tp1'] = list(TP[1][:2])
+    FOOT_FWD_FN = None
+    return act
+
+def build_preview4(kick, name, sprint_cs=1.0, sprint_frames=30):
+    import json
+    ADV = json.loads(bpy.data.texts['v24_sprint_adv'].as_string())
+    def adv_at(f0, f1):
+        d = 0.0; f = f0
+        while f < f1 - 1e-6:
+            i = int((f - 1) % 16); st = min(1 - ((f - 1) % 1), f1 - f)
+            d += ADV[i] * st; f += st
+        return d
+    A = bpy.data.actions[kick]
+    turn = A.get('turn', 0.0); ph = A.get('entry_sprint_phase', 13.5)
+    a1 = turn * _lin(K4_HEAD_W, 1); d1 = _dir(a1)
+    TP1 = Vector((A['tp1'][0], A['tp1'][1], 0))
+    off = (ph - 1 - sprint_frames * sprint_cs) % 16
+    fs = [1 + ((k * sprint_cs + off) % 16) for k in range(sprint_frames)]
+    cum = [0.0]
+    for k in range(1, sprint_frames):
+        cum.append(cum[-1] + adv_at(fs[k - 1], fs[k - 1] + sprint_cs))
+    total = cum[-1] + adv_at(fs[-1], fs[-1] + sprint_cs)
+    qy = Quaternion(Vector((0, 1, 0)), math.radians(-a1))      # world yaw (body faces travel dir)
+    LT = bpy.data.objects['LowerTorso']
+    frames = []
+    for k in range(sprint_frames):
+        d = snap('BX_MX_Sprint', fs[k])
+        q, l = d['LowerTorso']
+        d['LowerTorso'] = (qy @ q, l)
+        frames.append(('S', d, TP1 - d1 * (total - cum[k])))
+    for f in range(1, int(A['bx_len']) + 1):
+        frames.append(('K', snap(kick, f), None))
+    old = bpy.data.actions.get(name)
+    if old: bpy.data.actions.remove(old)
+    dst = bpy.data.actions.new(name); dst.use_fake_user = True
+    RIG.animation_data.action = dst
+    for i, (kind, d, want) in enumerate(frames):
+        for b, (q, l) in d.items():
+            p_ = pb(b); p_.rotation_quaternion = q
+            p_.keyframe_insert('rotation_quaternion', frame=i + 1, group=b)
+            if b == 'LowerTorso':
+                p_.location = l.copy(); p_.keyframe_insert('location', frame=i + 1, group=b)
+        if kind == 'S':        # place sprint torso on the approach line
+            SC.frame_set(i + 1); bpy.context.view_layer.update()
+            for _ in range(2):
+                w = LT.matrix_world.translation; e = want - Vector((w.x, w.y, 0))
+                p_ = pb('LowerTorso'); p_.location.x += e.x; p_.location.z -= e.y
+                p_.keyframe_insert('location', frame=i + 1, group='LowerTorso')
+                SC.frame_set(i + 1); bpy.context.view_layer.update()
+    for fc in bxanim._fcurves(dst):
+        for kp in fc.keyframe_points:
+            kp.interpolation = 'LINEAR'
+    dst['bx_len'] = len(frames); dst['kick_start'] = sprint_frames + 1
+    dst['contact'] = sprint_frames + K4_CONTACT
+    return dst
