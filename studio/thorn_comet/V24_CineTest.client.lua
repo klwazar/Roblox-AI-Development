@@ -1,8 +1,7 @@
 --!nonstrict
 -- V24 CINE TEST — одна тестовая кинематографичная сцена «удар с разворота» (Thorn Comet).
--- Отдельный LocalScript: НЕ трогает AbilityTest / v23. Запуск: LocalPlayer:SetAttribute("V24_CINE", true) или F8 в Play.
+-- Отдельный LocalScript: НЕ трогает AbilityTest / v23. Запуск: LocalPlayer:SetAttribute("V24_CINE", true)
 -- Клипы: ReplicatedStorage.BXAnimsV24 (V_Run_TurnKick), ReplicatedStorage.BXAnims (MX_Sprint).
--- Копия того, что установлено в Studio (StarterPlayerScripts.V24CineTest), 19.10.2026.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -24,6 +23,7 @@ local TEX_STREAK = "rbxassetid://109640089131569"
 local TEX_PETAL = "rbxassetid://130956915984085"
 local TEX_GLOW = "rbxassetid://125675673051822"
 local TEX_ELEC = "rbxassetid://94647170840728"
+local TEX_RING = "rbxassetid://72120424144420"
 local SND = {
 	SubBoom = "rbxassetid://1837830050", Impact = "rbxassetid://9125484367", Whoosh = "rbxassetid://9125518335",
 	ElecWhoosh = "rbxassetid://9125517981", Zap = "rbxassetid://9114277757", Riser = "rbxassetid://9043343295",
@@ -168,7 +168,7 @@ end
 local function flash(pos, size, life, col)
 	local p = part({ Shape = Enum.PartType.Ball, Color = col or SKY, Size = Vector3.new(0.2, 0.2, 0.2), CFrame = CFrame.new(pos) })
 	local L = Instance.new("PointLight")
-	L.Color, L.Range, L.Brightness = BLUE, 18, 6
+	L.Color, L.Range, L.Brightness = VIOLET, 16, 5
 	L.Parent = p
 	tween(p, life * 0.4, { Size = Vector3.new(size, size, size) })
 	task.delay(life * 0.4, function()
@@ -176,6 +176,63 @@ local function flash(pos, size, life, col)
 		tween(L, life * 0.6, { Brightness = 0 })
 	end)
 	Debris:AddItem(p, life + 0.05)
+end
+local function shockRing(pos, dir, size, life, col, z)
+	local a = Instance.new("Attachment")
+	a.Parent = workspace.Terrain
+	a.WorldCFrame = CFrame.lookAt(pos, pos + dir) * CFrame.Angles(-math.pi / 2, 0, 0)
+	local e = emitter(a, {
+		Texture = TEX_RING, Color = ColorSequence.new(col), Size = ns(0, size * 0.08, 1, size), Transparency = ns(0, 0, 0.55, 0.25, 1, 1),
+		Lifetime = NumberRange.new(life), Speed = NumberRange.new(0.01), SpreadAngle = Vector2.new(0, 0),
+		Orientation = Enum.ParticleOrientation.VelocityPerpendicular, EmissionDirection = Enum.NormalId.Top, Rate = 0, ZOffset = z or 0.5,
+	})
+	e:Emit(1)
+	Debris:AddItem(a, life + 0.3)
+end
+local function titleCard(parentGui)
+	local f = Instance.new("Frame")
+	f.BackgroundTransparency = 1
+	f.AnchorPoint = Vector2.new(0, 1)
+	f.Position = UDim2.fromScale(0.06, 0.86)
+	f.Size = UDim2.fromScale(0.5, 0.16)
+	f.Parent = parentGui
+	local t = Instance.new("TextLabel")
+	t.BackgroundTransparency = 1
+	t.Size = UDim2.fromScale(1, 0.7)
+	t.Text = "EVENT HORIZON"
+	t.Font = Enum.Font.GothamBlack
+	t.TextScaled = true
+	t.TextXAlignment = Enum.TextXAlignment.Left
+	t.TextColor3 = Color3.new(1, 1, 1)
+	t.TextTransparency = 1
+	t.Parent = f
+	local g = Instance.new("UIGradient")
+	g.Color = cs(0, Color3.fromRGB(240, 245, 255), 0.55, Color3.fromRGB(190, 150, 255), 1, Color3.fromRGB(160, 60, 255))
+	g.Parent = t
+	local st = Instance.new("UIStroke")
+	st.Color = Color3.fromRGB(12, 20, 70)
+	st.Thickness = 3
+	st.Transparency = 1
+	st.Parent = t
+	local sub = Instance.new("TextLabel")
+	sub.BackgroundTransparency = 1
+	sub.Position = UDim2.fromScale(0.005, 0.72)
+	sub.Size = UDim2.fromScale(0.6, 0.26)
+	sub.Text = "THORN COMET"
+	sub.Font = Enum.Font.GothamBold
+	sub.TextScaled = true
+	sub.TextXAlignment = Enum.TextXAlignment.Left
+	sub.TextColor3 = Color3.fromRGB(255, 140, 210)
+	sub.TextTransparency = 1
+	sub.Parent = f
+	local p0 = f.Position
+	f.Position = p0 + UDim2.fromScale(-0.03, 0)
+	TweenService:Create(f, TweenInfo.new(0.45, Enum.EasingStyle.Quart), { Position = p0 }):Play()
+	TweenService:Create(t, TweenInfo.new(0.3), { TextTransparency = 0 }):Play()
+	TweenService:Create(st, TweenInfo.new(0.3), { Transparency = 0 }):Play()
+	task.delay(0.15, function()
+		TweenService:Create(sub, TweenInfo.new(0.3), { TextTransparency = 0 }):Play()
+	end)
 end
 local function burst(pos, n, speed, life, tex, col, size)
 	local a = attachAt(pos)
@@ -413,6 +470,102 @@ local function run()
 	pcall(function()
 		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, false)
 	end)
+	local ours = {}
+	for _, o in ipairs({ legA, fA0, fA1, footTrail, swirlA }) do
+		ours[o] = true
+	end
+	local hiddenFx, hiddenParts = {}, {}
+	local BODY = { HumanoidRootPart = true, Head = true, UpperTorso = true, LowerTorso = true, LeftUpperArm = true, LeftLowerArm = true,
+		LeftHand = true, RightUpperArm = true, RightLowerArm = true, RightHand = true, LeftUpperLeg = true, LeftLowerLeg = true,
+		LeftFoot = true, RightUpperLeg = true, RightLowerLeg = true, RightFoot = true }
+	local function auraRoots()
+		local roots = { char }
+		local af = workspace:FindFirstChild("AuraVFX")
+		if af then -- экипированная аура живёт в workspace.AuraVFX.AuraVFX_<имя> (напр. Ember Fist: оранжевые браслеты на руках)
+			for _, c in ipairs(af:GetChildren()) do
+				if string.find(c.Name, player.Name, 1, true) then
+					table.insert(roots, c)
+				end
+			end
+		end
+		return roots
+	end
+	local function hideAura() -- только палитра Thorn Comet: эффекты экипированной ауры и светящиеся аксессуары скрыты на время сцены
+		for ri, root in ipairs(auraRoots()) do
+		for _, d in ipairs(root:GetDescendants()) do
+			if not ours[d] and not ours[d.Parent] then
+				if (d:IsA("ParticleEmitter") or d:IsA("Beam") or d:IsA("Trail") or d:IsA("Fire") or d:IsA("Sparkles") or d:IsA("Smoke")
+					or d:IsA("Light") or d:IsA("Highlight")) and d.Enabled then
+					d.Enabled = false
+					table.insert(hiddenFx, d)
+				elseif d:IsA("BasePart") and not BODY[d.Name] and d.LocalTransparencyModifier < 1
+					and (ri > 1 or d.Material == Enum.Material.Neon or d.Material == Enum.Material.ForceField or d.Transparency > 0.3) then
+					d.LocalTransparencyModifier = 1
+					table.insert(hiddenParts, d)
+				end
+			end
+		end
+		end
+	end
+	hideAura()
+	local lastHideTick = -1
+	-- накачка перед контактом: три орбиты-шлейфа вокруг мяча + втягивание энергии в мяч
+	local orbits = {}
+	local function makeOrbits()
+		for i, col in ipairs({ VIOLET, PINK, WHITE }) do
+			local a0 = Instance.new("Attachment")
+			a0.Parent = workspace.Terrain
+			local a1 = Instance.new("Attachment")
+			a1.Parent = workspace.Terrain
+			local tr = Instance.new("Trail")
+			tr.Attachment0, tr.Attachment1 = a0, a1
+			tr.Texture = TEX_STREAK
+			tr.Color = ColorSequence.new(col)
+			tr.LightEmission, tr.LightInfluence = 1, 0
+			tr.Lifetime = 0.22
+			tr.WidthScale = ns(0, 1, 1, 0.1)
+			tr.Transparency = ns(0, 0.05, 1, 1)
+			tr.FaceCamera = true
+			tr.Parent = workspace.Terrain
+			local tilt = ({ CFrame.Angles(math.rad(70), 0, 0), CFrame.Angles(math.rad(-35), math.rad(60), 0), CFrame.Angles(math.rad(15), math.rad(-50), math.rad(80)) })[i]
+			orbits[i] = { a0 = a0, a1 = a1, tr = tr, tilt = tilt, ph = i * 2.1 }
+		end
+	end
+	local function killOrbits()
+		for _, o in ipairs(orbits) do
+			o.tr.Enabled = false
+			Debris:AddItem(o.tr, 0.4)
+			Debris:AddItem(o.a0, 0.4)
+			Debris:AddItem(o.a1, 0.4)
+		end
+		table.clear(orbits)
+	end
+	local ballIn = Instance.new("Attachment")
+	ballIn.Parent = workspace.Terrain
+	local inward = emitter(ballIn, {
+		Texture = TEX_STREAK, Color = cs(0, VIOLET, 0.6, BLUE, 1, WHITE), Size = ns(0, 0.5, 1, 0.05), Transparency = ns(0, 0.6, 0.4, 0.1, 1, 1),
+		Lifetime = NumberRange.new(0.25, 0.35), Speed = NumberRange.new(6, 9), Rate = 0,
+		Shape = Enum.ParticleEmitterShape.Sphere, ShapeInOut = Enum.ParticleEmitterShapeInOut.Inward,
+		Orientation = Enum.ParticleOrientation.VelocityParallel,
+	})
+	local legInA = Instance.new("Attachment")
+	legInA.Parent = char:FindFirstChild("RightUpperLeg")
+	local legIn = emitter(legInA, {
+		Texture = TEX_GLOW, Color = cs(0, NAVY, 0.5, VIOLET, 1, WHITE), Size = ns(0, 1.2, 1, 0.2), Transparency = ns(0, 0.5, 0.5, 0.35, 1, 1),
+		Lifetime = NumberRange.new(0.2, 0.3), Speed = NumberRange.new(3, 5), Rate = 0,
+		Shape = Enum.ParticleEmitterShape.Sphere, ShapeInOut = Enum.ParticleEmitterShapeInOut.Inward,
+	})
+	local fallA = Instance.new("Attachment")
+	fallA.Parent = char:FindFirstChild("Head")
+	fallA.Position = Vector3.new(0, 3, 0)
+	local fall = emitter(fallA, {
+		Texture = TEX_PETAL, Color = PETALS, Size = ns(0, 0.22, 0.5, 0.35, 1, 0.1), Transparency = ns(0, 0.2, 0.8, 0.3, 1, 1),
+		Lifetime = NumberRange.new(2, 2.8), Speed = NumberRange.new(0.5, 1.2), Rate = 0, Drag = 1,
+		Rotation = NumberRange.new(-360, 360), RotSpeed = NumberRange.new(-120, 120), Acceleration = Vector3.new(0, -1.2, 0),
+		Shape = Enum.ParticleEmitterShape.Disc, EmissionDirection = Enum.NormalId.Bottom,
+	})
+	fall.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
+	ours[legInA], ours[fallA] = true, true
 	local top, bot, fade = makeGui()
 	tween(top, 0.25, { Size = UDim2.fromScale(1, 0.1) })
 	tween(bot, 0.25, { Size = UDim2.fromScale(1, 0.1) })
@@ -463,6 +616,16 @@ local function run()
 		pcall(function()
 			StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, true)
 		end)
+		for _, d in ipairs(hiddenFx) do
+			pcall(function() d.Enabled = true end)
+		end
+		for _, d in ipairs(hiddenParts) do
+			pcall(function() d.LocalTransparencyModifier = 0 end)
+		end
+		killOrbits()
+		for _, o in ipairs({ ballIn, legInA, fallA }) do
+			pcall(function() o:Destroy() end)
+		end
 		table.clear(emitters)
 	end
 	cleanup = restoreAll
@@ -478,7 +641,7 @@ local function run()
 
 	local sceneT, clipT = 0, 0
 	local phase = "sprint"
-	local contactAt, hitAt = nil, nil
+	local contactAt, hitAt, finishAt = nil, nil, nil
 	local ballFrom, ballT0, FLIGHT = nil, nil, 0.42
 	local log = {}
 	_G.V24LOG = log
@@ -494,6 +657,16 @@ local function run()
 	end
 
 	local lastPoseTbl = nil
+	local R = math.rad
+	local FIN = { -- Motor6D.Transform: +rx бедра = нога вперёд, -rx колена = сгиб, -rx талии = наклон вперёд
+		Root = CFrame.Angles(0, R(-12), 0),
+		Waist = CFrame.Angles(R(-12), R(10), 0),
+		Neck = CFrame.Angles(R(-6), R(4), 0),
+		RH = CFrame.Angles(R(40), 0, R(4)), RK = CFrame.Angles(R(-55), 0, 0), RA = CFrame.Angles(R(15), 0, 0),
+		LH = CFrame.Angles(R(-20), 0, R(-6)), LK = CFrame.Angles(R(-15), 0, 0), LA = CFrame.Angles(R(30), 0, 0),
+		RS = CFrame.Angles(R(-10), 0, R(14)), RE = CFrame.Angles(R(12), 0, 0), RW = CFrame.identity,
+		LS = CFrame.Angles(R(-14), 0, R(-16)), LE = CFrame.Angles(R(16), 0, 0), LW = CFrame.identity,
+	}
 	local hrpWant = nil -- HRP двигаем в том же шаге симуляции, что и позу (иначе кадр-рывок на стыке)
 	local function setPose(p)
 		lastPoseTbl = p
@@ -503,7 +676,7 @@ local function run()
 			end
 		end
 	end
-	-- AbilityTest пишет Motor6D.Transform в Stepped; наша поза пишется ПОСЛЕ него
+	-- AbilityTest пишет Motor6D.Transform в Stepped; наша поза пишется ПОСЛЕ него (подключение позже)
 	stepConn = RunService.PreSimulation:Connect(function() -- PreSimulation срабатывает ПОСЛЕ Stepped-подписок AbilityTest
 		if hrpWant then
 			hrp.CFrame = hrpWant
@@ -541,6 +714,7 @@ local function run()
 	end
 
 	local function shotCam()
+		local hp = hrp.Position
 		if phase == "sprint" then
 			if sceneT < 0.5 then
 				local a = sceneT / 0.5
@@ -556,20 +730,25 @@ local function run()
 			local k = math.clamp((clipT - SLOW_FROM) / (CONTACT_CLIP - SLOW_FROM), 0, 1)
 			k = k * k * (3 - 2 * k)
 			-- сбоку от бьющей ноги, чуть спереди; медленный наезд к стопе и мячу на замедлении
-			local c = KP(5.6 - 1.2 * k, -1.2 - 0.35 * k, -1.9 + 0.5 * k)
-			return CFrame.lookAt(c, KP(0.0, -1.45 - 0.25 * k, 0.9 - 0.4 * k)), 52 - 8 * k
+			local c = KP(7.0 - 1.3 * k, -1.55 - 0.25 * k, -1.6 + 0.6 * k)
+			return CFrame.lookAt(c, KP(-0.1, -1.6 - 0.2 * k, 1.1 - 0.5 * k)), 50 - 8 * k
 		elseif phase == "flight" then
 			local bp = ball.Position
 			local c = bp - look * 5.5 + right * 1.6 + up * 1.4
 			return CFrame.lookAt(c, bp + look * 3), 62
 		elseif phase == "hit" then
-			local c = dPos + right * 6 - look * 3.2 + up * 0.8
-			local tgt = dRoot.Position + Vector3.new(0, 0.3, 0)
-			return CFrame.lookAt(c, tgt), 52
+			local c = dPos + right * 8.5 - look * 1.0 + up * 1.3
+			local tgt = dPos:Lerp(dRoot.Position, 0.6) + look * 1.2
+			return CFrame.lookAt(c, tgt), 50
 		else
 			local body = char.LowerTorso.Position
-			local c = KP(3.0, -1.0, -4.8)
-			return CFrame.lookAt(c, body + up * 0.4), 50
+			local f = math.clamp((sceneT - (finishAt or sceneT)) / 2.6, 0, 1)
+			f = 1 - (1 - f) ^ 2
+			-- финальный кадр: низко со стороны бьющей ноги, 3/4 со спины; герой в завершающей позе на переднем плане,
+			-- поверженный соперник вдали; медленный наезд (руки не в фокусе — в кадре силуэт ног и путь мяча)
+			local c = body - look * (10.5 - 1.6 * f) + right * (6.8 - 0.9 * f) + up * (-0.4 + 0.1 * f)
+			c = Vector3.new(c.X, math.max(c.Y, gy + 0.9), c.Z)
+			return CFrame.lookAt(c, body + look * 7 + up * (0.1 - 0.1 * f)), 42 - 4 * f
 		end
 	end
 
@@ -600,6 +779,10 @@ local function run()
 			end
 		end
 		sceneT += dt * (phase == "kick" and 1 or scale)
+		if math.floor(sceneT * 4) ~= lastHideTick then
+			lastHideTick = math.floor(sceneT * 4)
+			hideAura()
+		end
 		local slowLook = (phase == "kick" and scale < 0.9 and not contactAt)
 		cc.Saturation = slowLook and -0.25 or 0
 		cc.Contrast = slowLook and 0.15 or 0
@@ -618,12 +801,44 @@ local function run()
 				legAura.Rate, legStreak.Rate = 40, 60
 				footTrail.Enabled = true
 				swirl.Rate = 30
+				makeOrbits()
 				sound("ElecWhoosh", 0.7, 1.1)
+				sound("Riser", 0.4, 1.15)
 			end
 		end
 		if phase ~= "sprint" then
 			clipT = math.min(clipT + dt * scale, kickLen)
-			setPose(sampleClip(kickKeys, clipT))
+			local pose = sampleClip(kickKeys, clipT)
+			if hitAt and sceneT > hitAt + 0.3 then -- завершающая стойка ульты: широкий выпад, бьющая нога впереди, корпус низко
+				local s = math.clamp((sceneT - hitAt - 0.3) / 0.45, 0, 1)
+				s = s * s * (3 - 2 * s)
+				local br = math.sin(sceneT * 2.2) * 0.03
+				for j, fcf in pairs(FIN) do
+					local base = pose[j] or CFrame.identity
+					local want = (j == "Root") and (base * CFrame.new(0, -0.27 + br, 0) * fcf) or fcf
+					pose[j] = base:Lerp(want, s)
+				end
+			end
+			setPose(pose)
+		end
+		if phase == "kick" and not contactAt then -- накачка: орбиты сжимаются к мячу, энергия втягивается в мяч и в ногу
+			local k = math.clamp(clipT / CONTACT_CLIP, 0, 1)
+			local bp = ball.Position
+			ballIn.WorldPosition = bp
+			inward.Rate = 30 + 110 * k
+			legIn.Rate = 20 + 80 * k
+			legAura.Rate = 40 + 90 * k
+			for _, o in ipairs(orbits) do
+				local ang = o.ph + sceneT * (7 + 10 * k)
+				local rad = 2.3 - 1.4 * k
+				local cfo = CFrame.new(bp) * o.tilt
+				local p = cfo:PointToWorldSpace(Vector3.new(math.cos(ang) * rad, 0, math.sin(ang) * rad))
+				o.a0.WorldPosition = p
+				o.a1.WorldPosition = p + cfo.UpVector * (0.12 + 0.1 * k)
+			end
+		end
+		if finishAt and sceneT > finishAt + 1.0 then
+			legAura.Rate, legStreak.Rate = 0, 0
 		end
 
 		if phase == "kick" and not contactAt and clipT >= SLOW_FROM then
@@ -651,14 +866,17 @@ local function run()
 				local q = Vector3.new(math.clamp(lp.X, -hs.X, hs.X), math.clamp(lp.Y, -hs.Y, hs.Y), math.clamp(lp.Z, -hs.Z, hs.Z))
 				log.contactSurface = (rFoot.CFrame:PointToWorldSpace(q) - ball.Position).Magnitude
 			end
-			flash(cp, 4.5, 0.3, SKY)
-			ring(CFrame.lookAt(cp, cp + look) * CFrame.Angles(0, math.rad(90), 0), 9, 0.35, SKY, 0.12)
-			ring(CFrame.lookAt(cp, cp + look) * CFrame.Angles(0, math.rad(90), 0), 6, 0.25, VIOLET, 0.2)
+			flash(cp, 2.4, 0.2, WHITE)
+			shockRing(cp, look, 10, 0.35, VIOLET)
+			shockRing(cp, look, 6.5, 0.28, WHITE, 0.6)
+			shockRing(Vector3.new(cp.X, gy + 0.05, cp.Z), up, 9, 0.4, PINK)
+			killOrbits()
+			inward.Rate, legIn.Rate = 0, 0
 			burst(cp, 45, 22, 0.35, TEX_STREAK, ENERGY, ns(0, 1.2, 1, 0.05)).Orientation = Enum.ParticleOrientation.VelocityParallel
 			burst(cp, 50, 12, 1.1, TEX_PETAL, PETALS)
 			for i = 1, 6 do
 				local d = (look * 0.6 + Vector3.new(math.random() - 0.5, math.random() * 0.8, math.random() - 0.5)).Unit
-				bolt(cp, cp + d * (2.5 + math.random() * 2.5), 0.12, 0.28, i % 2 == 0 and VIOLET or SKY)
+				bolt(cp, cp + d * (2.5 + math.random() * 2.5), 0.07, 0.24, i % 2 == 0 and VIOLET or WHITE)
 			end
 			impactText()
 			sound("SubBoom", 1.2, 0.85)
@@ -688,31 +906,45 @@ local function run()
 				phase = "hit"
 				bSpark.Rate, bPetals.Rate = 0, 0
 				bTrail.Enabled = false
-				flash(chest, 5.5, 0.35, SKY)
-				ring(CFrame.lookAt(chest, chest + look) * CFrame.Angles(0, math.rad(90), 0), 11, 0.4, SKY, 0.14)
-				burst(chest, 80, 14, 1.3, TEX_PETAL, PETALS)
+				flash(chest, 1.6, 0.16, WHITE)
+				shockRing(chest, look, 13, 0.5, VIOLET)
+				shockRing(chest, look, 8, 0.4, PINK, 0.6)
+				shockRing(Vector3.new(chest.X, groundY(dPos) + 0.05, chest.Z), up, 15, 0.65, VIOLET)
+				burst(chest, 70, 7, 1.6, TEX_PETAL, PETALS, ns(0, 0.35, 0.4, 0.6, 1, 0.15))
+				do -- читаемая реакция: короткая вспышка-силуэт соперника (белый → фиолетовый)
+					local hl = Instance.new("Highlight")
+					hl.FillColor, hl.OutlineColor = WHITE, VIOLET
+					hl.FillTransparency, hl.OutlineTransparency = 0.1, 0
+					hl.DepthMode = Enum.HighlightDepthMode.Occluded
+					hl.Adornee = dummy
+					hl.Parent = fxRoot
+					task.delay(0.12, function()
+						tween(hl, 0.35, { FillTransparency = 1, OutlineTransparency = 1 })
+					end)
+				end
 				burst(chest, 40, 26, 0.35, TEX_STREAK, ENERGY, ns(0, 1.4, 1, 0.05)).Orientation = Enum.ParticleOrientation.VelocityParallel
-				for i = 1, 5 do
+				for i = 1, 7 do
 					local d = (look + Vector3.new(math.random() - 0.5, math.random() - 0.2, math.random() - 0.5)).Unit
-					bolt(chest, chest + d * (3 + math.random() * 2), 0.12, 0.3, i % 2 == 0 and VIOLET or SKY)
+					bolt(chest, chest + d * (3 + math.random() * 2.5), 0.05, 0.22, i % 2 == 0 and VIOLET or WHITE)
 				end
 				sound("Impact", 1, 0.95)
 				sound("RockSmash", 0.8, 1.1)
 				sound("SubBoom", 1, 0.75)
 				shakeA = 1.2
 				local bounceFrom = chest
+				local dropTo = (groundY(dPos - look * 4) + 0.625) - chest.Y
 				task.spawn(function()
 					local t0 = os.clock()
 					while os.clock() - t0 < 0.7 and ball.Parent do
 						local a2 = (os.clock() - t0) / 0.7
-						ball.CFrame = CFrame.new(bounceFrom - look * (4 * a2) + Vector3.new(0, 2.2 * math.sin(a2 * math.pi) - 1.0 * a2, 0))
+						ball.CFrame = CFrame.new(bounceFrom - look * (4 * a2) + Vector3.new(0, 2.2 * math.sin(a2 * math.pi) + dropTo * a2, 0)) -- отскок и падение на землю
 						RunService.Heartbeat:Wait()
 					end
 				end)
 			end
 		end
 		if hitAt then
-			local a = math.clamp((sceneT - hitAt) / 0.55, 0, 1)
+			local a = math.clamp((sceneT - hitAt - 0.05) / 0.55, 0, 1) -- 0.05 с: удар «вжимает» соперника, потом отлёт
 			local e = 1 - (1 - a) ^ 2
 			local back = look * (5.5 * e)
 			local lift = math.sin(math.min(a / 0.8, 1) * math.pi) * 1.6
@@ -732,6 +964,15 @@ local function run()
 			end
 			if phase == "hit" and sceneT > hitAt + 1.0 then
 				phase = "finish"
+				finishAt = sceneT
+				fall.Rate = 22
+				legAura.Rate, legStreak.Rate = 25, 15
+				sound("SubBoom", 0.5, 0.6)
+				task.delay(0.6, function()
+					if gui and gui.Parent then
+						titleCard(gui)
+					end
+				end)
 			end
 		end
 
@@ -757,7 +998,7 @@ local function run()
 		local lf, rf = char.LeftFoot, char.RightFoot
 		table.insert(log, { t = sceneT, ct = clipT, ph = phase, lf = lf.Position, rf = rf.Position, b = ball.Position, cam = camera.CFrame, torso = char.LowerTorso.Position })
 
-		if phase == "finish" and sceneT > hitAt + 1.9 then
+		if phase == "finish" and sceneT > finishAt + 2.6 then
 			done = true
 		end
 	end)
