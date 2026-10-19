@@ -779,7 +779,7 @@ def k5_keys(turn, style):
                       'RS': RS, 'RE': [RE], 'LS': LS, 'LE': [LE], 'RW': [-10], 'LW': [-10]}))
     return K
 
-def k5_torso_path(turn, finish, n=K4_N, anchor=(-0.05, -0.75), af=12):
+def k5_torso_path(turn, finish, n=K4_N, anchor=(-0.05, -2.35), af=12):
     pos = {1: Vector((0, 0, 0))}
     for f in range(2, n + 1):
         a = turn * _lin(K4_HEAD_W, f - 0.5)
@@ -823,7 +823,7 @@ def build_kick5(name, turn=0.0, finish='run', style='straight', phase=13.5):
         d = H(f); return V(TP[f] + d * fwd + right(d) * (lat if side == 'R' else -lat), Z)
     d1 = H(1)
     RF1 = V(TP[1] + d1 * 0.6 + right(d1) * 0.48, Z)
-    LPL = Vector((-0.45, -0.3, Z))
+    LPL = Vector((-0.5, -0.6, Z))
     if finish == 'run':
         R1, L1, L2, R2, L3 = step(23, 'R', 0.45), step(20, 'L', 0.25), step(30, 'L', 0.45), step(37, 'R', 0.45), step(44, 'L', 0.45)
         pins = {'Right': [(1, 4, RF1), (23, 27, R1), (37, 41, R2)],
@@ -849,15 +849,15 @@ def build_kick5(name, turn=0.0, finish='run', style='straight', phase=13.5):
         (4, RF1, 0),
         (5, V(TP[5] - H(5) * 0.55 + right(H(5)) * 0.48, 0.45), 15),
         (7, V(TP[7] - H(7) * 1.2 + right(H(7)) * 0.5, 1.2), 10),
-        (9, V(B - b9 * 2.15 * deep + right(b9) * 0.4, 2.15), 0),   # heel high behind the coiled hip (knee folded)
-        (10, V(B - b10 * 2.05 * deep + right(b10) * 0.35, 1.6), -20),
-        (11, Vector((0.47, -2.3, 0.85)), -40),
-        (12, Vector((0.45, -1.55, 0.42)), -55),                    # knee still folded -> snap
-        (13, Vector((0.42, -0.3, 0.6)), -65),                      # CONTACT
-        (14, Vector((0.32, 0.75, 1.2)), -55),
-        (15, Vector((0.18, 1.1, 1.9)), -45),
-        (17, Vector((-0.05, 1.4, 2.65)), -30),                     # high finish across the body
-        (19, Vector((0.0, 1.6, 2.5)), -20),
+        (9, V(B - b9 * (1.75 if turn else 2.15) + right(b9) * 0.4, 2.3 if turn else 2.15), 0),   # heel high, knee folded
+        (10, V(B - b10 * (1.75 if turn else 2.05) + right(b10) * 0.35, 1.8 if turn else 1.6), -20),
+        (11, Vector((0.47, -2.45, 1.3)), -35),                    # heel up behind the hip, knee folded
+        (12, Vector((0.45, -1.7, 0.7)), -55),                     # thigh drives, knee still folded
+        (13, Vector((0.42, -0.5, 0.4)), -62),                     # CONTACT: leg ~straight, instep into the lower half of the ball
+        (14, Vector((0.32, 0.45, 1.05)), -55),
+        (15, Vector((0.18, 0.85, 1.95)), -45),
+        (17, Vector((-0.05, 1.05, 2.7)), -30),                     # high finish across the body
+        (19, Vector((0.0, 1.25, 2.5)), -20),
         (21, V((Vector((0.15, 1.8, 0)) + land_r) * 0.5, 1.1), -5),
         (lf, land_r, 0),
     ])
