@@ -2,7 +2,8 @@
 -- EH_BallOrbit — изолированный игровой тест модуля A (Event Horizon / Thorn Comet), Play.
 -- НЕ трогает AbilityTest / BXAnims / v23 / V24CineTest. Ассеты: ReplicatedStorage.EH_VFX.EH_BallOrbit
 -- (меши загружены через 3D Importer, текстуры — Asset Manager). Никакого EditableMesh / HTTP.
--- Клавиши в Play:  F9 — ракурс 3/4,  F10 — ракурс сбоку,  F7 — переключить затемнённый свет (вкл/выкл).
+-- Запуск в Play: кнопки внизу слева на экране, или клавиши J — ракурс 3/4, K — сбоку, L — затемнённый свет вкл/выкл.
+-- (F9/F10 заняты Roblox: консоль разработчика и т.п. — поэтому не они.)
 -- Тайминг = Blender-превью (96 кадров @30 fps, 3.2 с): рост сегментов → вращение/напряжение → сжатие → контакт (2.43 с) → распад по вектору удара.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -242,7 +243,59 @@ local function run(view)
 	end)
 end
 
-local function safeRun(view)
+-- панель кнопок теста (внизу слева), чтобы не зависеть от клавиш
+local safeRun
+local darkBtn
+local function setDark(v)
+	dark = v
+	player:SetAttribute("EH_OrbitDark", dark)
+	if darkBtn then
+		darkBtn.Text = dark and "Свет: тёмный (L)" or "Свет: дневной (L)"
+	end
+end
+local function makePanel()
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "EH_BallOrbitTestPanel"
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 50
+	gui.Parent = player:WaitForChild("PlayerGui")
+	local frame = Instance.new("Frame")
+	frame.AnchorPoint = Vector2.new(0, 1)
+	frame.Position = UDim2.new(0, 16, 1, -16)
+	frame.Size = UDim2.fromOffset(200, 132)
+	frame.BackgroundColor3 = Color3.fromRGB(14, 12, 30)
+	frame.BackgroundTransparency = 0.15
+	frame.Parent = gui
+	Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+	local list = Instance.new("UIListLayout", frame)
+	list.Padding = UDim.new(0, 6)
+	list.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	list.VerticalAlignment = Enum.VerticalAlignment.Center
+	local function btn(text, cb)
+		local b = Instance.new("TextButton")
+		b.Size = UDim2.fromOffset(184, 34)
+		b.BackgroundColor3 = Color3.fromRGB(70, 35, 140)
+		b.TextColor3 = Color3.new(1, 1, 1)
+		b.Font = Enum.Font.GothamBold
+		b.TextSize = 14
+		b.Text = text
+		b.Parent = frame
+		Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
+		b.Activated:Connect(cb)
+		return b
+	end
+	btn("Орбита: 3/4 (J)", function()
+		safeRun("34")
+	end)
+	btn("Орбита: сбоку (K)", function()
+		safeRun("side")
+	end)
+	darkBtn = btn("Свет: дневной (L)", function()
+		setDark(not dark)
+	end)
+end
+
+safeRun = function(view)
 	local ok, err = pcall(run, view)
 	if not ok then
 		warn("[EH_BallOrbitTest] " .. tostring(err))
@@ -260,13 +313,12 @@ UIS.InputBegan:Connect(function(input, gp)
 	if gp then
 		return
 	end
-	if input.KeyCode == Enum.KeyCode.F9 then
+	if input.KeyCode == Enum.KeyCode.J then
 		safeRun("34")
-	elseif input.KeyCode == Enum.KeyCode.F10 then
+	elseif input.KeyCode == Enum.KeyCode.K then
 		safeRun("side")
-	elseif input.KeyCode == Enum.KeyCode.F7 then
-		dark = not dark
-		player:SetAttribute("EH_OrbitDark", dark)
+	elseif input.KeyCode == Enum.KeyCode.L then
+		setDark(not dark)
 	end
 end)
 -- запуск из командной строки/скриптов: LocalPlayer:SetAttribute("EH_ORBIT", "34" | "side")
@@ -278,3 +330,5 @@ player:GetAttributeChangedSignal("EH_ORBIT"):Connect(function()
 		safeRun(v)
 	end
 end)
+
+makePanel()
