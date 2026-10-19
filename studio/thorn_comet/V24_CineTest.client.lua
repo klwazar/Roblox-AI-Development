@@ -29,6 +29,21 @@ local SND = {
 	ElecWhoosh = "rbxassetid://9125517981", Zap = "rbxassetid://9114277757", Riser = "rbxassetid://9043343295",
 	Crash = "rbxassetid://9120369181", RockSmash = "rbxassetid://9125869505",
 }
+-- часы сцены: стоят на стоп-кадре V24_FREEZE (чтобы 3D-волны и орбиты попадали в снимок)
+local frozenAt, frozenAcc = nil, 0
+local function now()
+	return (frozenAt or os.clock()) - frozenAcc
+end
+-- удаление по часам сцены (на стоп-кадре эффекты не исчезают)
+local function sDebris(o, t)
+	task.spawn(function()
+		local t0 = now()
+		while now() - t0 < t do
+			game:GetService("RunService").Heartbeat:Wait()
+		end
+		pcall(function() o:Destroy() end)
+	end)
+end
 local function cs(...)
 	local a, k = { ... }, {}
 	for i = 1, #a, 2 do
@@ -44,7 +59,9 @@ local function ns(...)
 	return NumberSequence.new(k)
 end
 local ENERGY = cs(0, NAVY, 0.45, BLUE, 0.8, VIOLET, 1, WHITE)
-local PETALS = cs(0, PINK, 0.5, Color3.fromRGB(255, 170, 225), 1, VIOLET)
+local PETALS = cs(0, Color3.fromRGB(255, 190, 222), 0.45, Color3.fromRGB(246, 128, 192), 1, Color3.fromRGB(196, 104, 232))
+local TEX_STAR = "rbxassetid://88913952889650"
+local TEX_WHIP = "rbxassetid://107678283549747"
 
 local function loadClip(lib, name)
 	local a = lib[name]
@@ -113,7 +130,7 @@ local function sound(id, vol, pitch, delay)
 		s.PlaybackSpeed = pitch or 1
 		s.Parent = workspace
 		s:Play()
-		Debris:AddItem(s, 6)
+		sDebris(s, 6)
 	end)
 end
 local emitters = {}
@@ -156,14 +173,14 @@ local function bolt(from, to, width, life, col)
 			CFrame = CFrame.lookAt((prev + p) / 2, p),
 		})
 		tween(seg, life, { Transparency = 1, Size = seg.Size * Vector3.new(0.2, 0.2, 1) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-		Debris:AddItem(seg, life + 0.05)
+		sDebris(seg, life + 0.05)
 		prev = p
 	end
 end
 local function ring(cf, size, life, col, thick)
 	local r = part({ Shape = Enum.PartType.Cylinder, Color = col or SKY, Size = Vector3.new(thick or 0.15, 0.5, 0.5), CFrame = cf, Transparency = 0.05 })
 	tween(r, life, { Size = Vector3.new(thick or 0.15, size, size), Transparency = 1 }, Enum.EasingStyle.Quart)
-	Debris:AddItem(r, life + 0.05)
+	sDebris(r, life + 0.05)
 end
 local function flash(pos, size, life, col)
 	local p = part({ Shape = Enum.PartType.Ball, Color = col or SKY, Size = Vector3.new(0.2, 0.2, 0.2), CFrame = CFrame.new(pos) })
@@ -175,7 +192,7 @@ local function flash(pos, size, life, col)
 		tween(p, life * 0.6, { Size = Vector3.new(0.1, 0.1, 0.1), Transparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 		tween(L, life * 0.6, { Brightness = 0 })
 	end)
-	Debris:AddItem(p, life + 0.05)
+	sDebris(p, life + 0.05)
 end
 local function shockRing(pos, dir, size, life, col, z)
 	local a = Instance.new("Attachment")
@@ -187,7 +204,7 @@ local function shockRing(pos, dir, size, life, col, z)
 		Orientation = Enum.ParticleOrientation.VelocityPerpendicular, EmissionDirection = Enum.NormalId.Top, Rate = 0, ZOffset = z or 0.5,
 	})
 	e:Emit(1)
-	Debris:AddItem(a, life + 0.3)
+	sDebris(a, life + 0.3)
 end
 local function titleCard(parentGui)
 	local f = Instance.new("Frame")
@@ -242,8 +259,80 @@ local function burst(pos, n, speed, life, tex, col, size)
 		Rotation = NumberRange.new(-360, 360), RotSpeed = NumberRange.new(-300, 300), Drag = 3, Rate = 0,
 	})
 	e:Emit(n)
-	Debris:AddItem(a, life + 0.3)
+	sDebris(a, life + 0.3)
 	return e
+end
+
+-- лепестки: розовые, почти не светятся (не белые пятна), «кувыркаются» за счёт Squash
+local PETAL_SQUASH = ns(0, 0, 0.2, 0.75, 0.45, -0.1, 0.7, -0.75, 1, 0.2)
+local function petalProps(p)
+	p.Texture = TEX_PETAL
+	p.Color = PETALS
+	p.LightEmission, p.LightInfluence, p.Brightness = 0.15, 0.6, 1.5
+	p.Squash = PETAL_SQUASH
+	p.Rotation = p.Rotation or NumberRange.new(-180, 180)
+	p.RotSpeed = p.RotSpeed or NumberRange.new(-160, 160)
+	p.Size = p.Size or ns(0, 0.12, 0.15, 0.22, 0.8, 0.2, 1, 0.05)
+	p.Transparency = p.Transparency or ns(0, 0.05, 0.8, 0.2, 1, 1)
+	return p
+end
+local function petalBurst(pos, n, speed, life, dir, spread)
+	local a = attachAt(pos)
+	if dir then
+		a.WorldCFrame = CFrame.lookAt(pos, pos + dir) * CFrame.Angles(-math.pi / 2, 0, 0)
+	end
+	local e = emitter(a, petalProps({
+		Lifetime = NumberRange.new(life * 0.6, life), Speed = NumberRange.new(speed * 0.4, speed),
+		SpreadAngle = Vector2.new(spread or 180, spread or 180), Drag = 2.5, Acceleration = Vector3.new(0, -2.5, 0), Rate = 0,
+		EmissionDirection = Enum.NormalId.Top,
+	}))
+	e:Emit(n)
+	sDebris(a, life + 0.3)
+	return e
+end
+-- короткая искра-звезда вместо светящегося шара
+local function glint(pos, size, life)
+	local a = attachAt(pos)
+	local e = emitter(a, {
+		Texture = TEX_STAR, Color = cs(0, Color3.fromRGB(235, 215, 255), 1, VIOLET), Size = ns(0, size, 1, size * 0.2), Transparency = ns(0, 0.2, 1, 1),
+		Lifetime = NumberRange.new(life or 0.12), Speed = NumberRange.new(0), Rotation = NumberRange.new(0, 45), Brightness = 1, LightEmission = 0.8,
+		Rate = 0, ZOffset = 1,
+	})
+	e:Emit(1)
+	sDebris(a, (life or 0.12) + 0.3)
+end
+-- 3D-меши из ReplicatedStorage.VFX3D (свои, из Blender): тонированная SurfaceAppearance, умеренная эмиссия
+local function meshFx(model, partName, cf, s0, s1, life, col, emis)
+	local lib = RS:FindFirstChild("VFX3D")
+	local src = lib and lib:FindFirstChild(model)
+	src = src and src:FindFirstChild(partName)
+	if not src then
+		return
+	end
+	local p = src:Clone()
+	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
+	local sa = p:FindFirstChildOfClass("SurfaceAppearance")
+	if sa then
+		sa.Color, sa.EmissiveTint, sa.EmissiveStrength = col, col, emis or 1.5
+	end
+	p.Color = col
+	local base, bt = p.Size, p.Transparency
+	p.Parent = fxRoot
+	task.spawn(function()
+		local t0 = now()
+		while p.Parent do
+			local a = math.clamp((now() - t0) / life, 0, 1)
+			local e = 1 - (1 - a) ^ 3
+			p.Size = base * (s0 + (s1 - s0) * e)
+			p.CFrame = (typeof(cf) == "function" and cf() or cf) * CFrame.Angles(0, e * 0.8, 0)
+			p.Transparency = bt + (1 - bt) * (a ^ 1.6)
+			if a >= 1 then
+				break
+			end
+			RunService.Heartbeat:Wait()
+		end
+		p:Destroy()
+	end)
 end
 
 local gui
@@ -302,7 +391,7 @@ local function impactText()
 		tween(tl, 0.2, { TextTransparency = 1 })
 		tween(st, 0.2, { Transparency = 1 })
 	end)
-	Debris:AddItem(tl, 0.9)
+	sDebris(tl, 0.9)
 end
 
 local running = false
@@ -394,12 +483,12 @@ local function run()
 	bA1.Parent = ball
 	local bTrail = Instance.new("Trail")
 	bTrail.Attachment0, bTrail.Attachment1 = bA0, bA1
-	bTrail.Texture = TEX_STREAK
-	bTrail.Color = ENERGY
-	bTrail.LightEmission, bTrail.LightInfluence = 1, 0
+	bTrail.Texture = TEX_WHIP
+	bTrail.Color = cs(0, WHITE, 0.2, BLUE, 0.7, VIOLET, 1, NAVY)
+	bTrail.LightEmission, bTrail.LightInfluence, bTrail.Brightness = 1, 0, 2
 	bTrail.Lifetime = 0.35
-	bTrail.WidthScale = ns(0, 2.4, 1, 0.2)
-	bTrail.Transparency = ns(0, 0, 0.7, 0.4, 1, 1)
+	bTrail.WidthScale = ns(0, 1.3, 1, 0.1)
+	bTrail.Transparency = ns(0, 0.1, 0.6, 0.5, 1, 1)
 	bTrail.FaceCamera = true
 	bTrail.Enabled = false
 	bTrail.Parent = ball
@@ -410,17 +499,15 @@ local function run()
 		Lifetime = NumberRange.new(0.15, 0.3), Speed = NumberRange.new(4, 9), SpreadAngle = Vector2.new(180, 180),
 		Orientation = Enum.ParticleOrientation.VelocityParallel, Rate = 0,
 	})
-	local bPetals = emitter(bCenter, {
-		Texture = TEX_PETAL, Color = PETALS, Size = ns(0, 0.25, 0.5, 0.45, 1, 0.1), Transparency = ns(0, 0, 0.8, 0.3, 1, 1),
-		Lifetime = NumberRange.new(0.5, 0.9), Speed = NumberRange.new(1, 3), SpreadAngle = Vector2.new(180, 180),
-		Rotation = NumberRange.new(-360, 360), RotSpeed = NumberRange.new(-300, 300), Rate = 0,
-	})
+	local bPetals = emitter(bCenter, petalProps({
+		Lifetime = NumberRange.new(0.6, 1.0), Speed = NumberRange.new(0.5, 1.5), SpreadAngle = Vector2.new(180, 180), Rate = 0, Drag = 1.5,
+	}))
 
 	local rLeg, rFoot = char:FindFirstChild("RightLowerLeg"), char:FindFirstChild("RightFoot")
 	local legA = Instance.new("Attachment")
 	legA.Parent = rLeg
 	local legAura = emitter(legA, {
-		Texture = TEX_GLOW, Color = ENERGY, Size = ns(0, 0.9, 0.5, 1.4, 1, 0.2), Transparency = ns(0, 0.4, 0.6, 0.6, 1, 1),
+		Texture = TEX_GLOW, Color = ENERGY, Size = ns(0, 0.6, 0.5, 0.9, 1, 0.2), Transparency = ns(0, 0.55, 0.6, 0.75, 1, 1),
 		Lifetime = NumberRange.new(0.25, 0.4), Speed = NumberRange.new(0.5, 1.5), SpreadAngle = Vector2.new(180, 180), Rate = 0,
 		Shape = Enum.ParticleEmitterShape.Box,
 	})
@@ -442,23 +529,21 @@ local function run()
 	fA1.Parent = rFoot
 	local footTrail = Instance.new("Trail")
 	footTrail.Attachment0, footTrail.Attachment1 = fA0, fA1
-	footTrail.Texture = TEX_STREAK
-	footTrail.Color = cs(0, VIOLET, 0.5, BLUE, 1, SKY)
-	footTrail.LightEmission, footTrail.LightInfluence = 1, 0
-	footTrail.Lifetime = 0.22
-	footTrail.WidthScale = ns(0, 1.6, 1, 0.1)
-	footTrail.Transparency = ns(0, 0, 0.6, 0.3, 1, 1)
+	footTrail.Texture = TEX_WHIP -- аккуратный сине-фиолетовый шлейф: тонкое ядро, мягкий хвост
+	footTrail.Color = cs(0, SKY, 0.25, BLUE, 0.7, VIOLET, 1, NAVY)
+	footTrail.LightEmission, footTrail.LightInfluence, footTrail.Brightness = 1, 0, 1.4
+	footTrail.Lifetime = 0.26
+	footTrail.WidthScale = ns(0, 1, 1, 0.05)
+	footTrail.Transparency = ns(0, 0.15, 0.5, 0.45, 1, 1)
 	footTrail.Enabled = false
 	footTrail.Parent = rFoot
 	local swirlA = Instance.new("Attachment")
 	swirlA.Parent = char:FindFirstChild("LowerTorso")
-	local swirl = emitter(swirlA, {
-		Texture = TEX_PETAL, Color = PETALS, Size = ns(0, 0.18, 0.5, 0.4, 1, 0.1), Transparency = ns(0, 0, 0.8, 0.3, 1, 1),
-		Lifetime = NumberRange.new(0.7, 1.1), Speed = NumberRange.new(2, 4), SpreadAngle = Vector2.new(180, 30),
-		Rotation = NumberRange.new(-360, 360), RotSpeed = NumberRange.new(-200, 200), Rate = 0, Drag = 2,
+	local swirl = emitter(swirlA, petalProps({
+		Lifetime = NumberRange.new(0.8, 1.2), Speed = NumberRange.new(1.5, 3), SpreadAngle = Vector2.new(180, 30), Rate = 0, Drag = 2,
 		Shape = Enum.ParticleEmitterShape.Disc, ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface,
-		Acceleration = Vector3.new(0, 1.5, 0),
-	})
+		Acceleration = Vector3.new(0, 1.0, 0),
+	}))
 
 	local hidden = {}
 	for _, g in ipairs(player.PlayerGui:GetChildren()) do
@@ -509,36 +594,115 @@ local function run()
 	end
 	hideAura()
 	local lastHideTick = -1
-	-- накачка перед контактом: три орбиты-шлейфа вокруг мяча + втягивание энергии в мяч
+	-- ФИРМЕННАЯ ФОРМА THORN COMET: две тонкие терновые орбиты вокруг мяча (кольцо из изогнутых Beam + шипы розы),
+	-- при накачке сжимаются и ускоряются, шипы вырастают; в контакте орбиты разлетаются наружу и гаснут
 	local orbits = {}
 	local function makeOrbits()
-		for i, col in ipairs({ VIOLET, PINK, WHITE }) do
-			local a0 = Instance.new("Attachment")
-			a0.Parent = workspace.Terrain
-			local a1 = Instance.new("Attachment")
-			a1.Parent = workspace.Terrain
-			local tr = Instance.new("Trail")
-			tr.Attachment0, tr.Attachment1 = a0, a1
-			tr.Texture = TEX_STREAK
-			tr.Color = ColorSequence.new(col)
-			tr.LightEmission, tr.LightInfluence = 1, 0
-			tr.Lifetime = 0.22
-			tr.WidthScale = ns(0, 1, 1, 0.1)
-			tr.Transparency = ns(0, 0.05, 1, 1)
-			tr.FaceCamera = true
-			tr.Parent = workspace.Terrain
-			local tilt = ({ CFrame.Angles(math.rad(70), 0, 0), CFrame.Angles(math.rad(-35), math.rad(60), 0), CFrame.Angles(math.rad(15), math.rad(-50), math.rad(80)) })[i]
-			orbits[i] = { a0 = a0, a1 = a1, tr = tr, tilt = tilt, ph = i * 2.1 }
+		local specs = {
+			{ tilt = CFrame.Angles(math.rad(68), 0, math.rad(18)), sgn = 1, col = cs(0, VIOLET, 0.5, PINK, 1, VIOLET) },
+			{ tilt = CFrame.Angles(math.rad(-48), math.rad(55), 0), sgn = -1, col = cs(0, BLUE, 0.5, VIOLET, 1, BLUE) },
+		}
+		for i, spec in ipairs(specs) do
+			local hub = Instance.new("Part")
+			hub.Anchored, hub.CanCollide, hub.CanQuery, hub.CanTouch, hub.CastShadow = true, false, false, false, false
+			hub.Transparency = 1
+			hub.Size = Vector3.new(0.1, 0.1, 0.1)
+			hub.Parent = fxRoot
+			local atts, beams, thorns = {}, {}, {}
+			for q = 1, 4 do
+				local a = Instance.new("Attachment")
+				a.Parent = hub
+				atts[q] = a
+			end
+			for q = 1, 4 do
+				local b = Instance.new("Beam")
+				b.Attachment0, b.Attachment1 = atts[q], atts[q % 4 + 1]
+				b.Texture = TEX_WHIP
+				b.TextureMode = Enum.TextureMode.Stretch
+				b.Color = spec.col
+				b.LightEmission, b.LightInfluence, b.Brightness = 1, 0, 3
+				b.Width0, b.Width1 = 0.13, 0.13
+				b.FaceCamera = true
+				b.Segments = 12
+				b.Parent = hub
+				beams[q] = b
+			end
+			for q = 1, 7 do
+				local w = Instance.new("WedgePart")
+				w.Anchored, w.CanCollide, w.CanQuery, w.CanTouch, w.CastShadow = true, false, false, false, false
+				w.Material = Enum.Material.Neon
+				w.Color = (q % 2 == 0) and Color3.fromRGB(120, 55, 220) or Color3.fromRGB(205, 95, 200)
+				w.Parent = fxRoot
+				thorns[q] = w
+			end
+			orbits[i] = { hub = hub, atts = atts, beams = beams, thorns = thorns, tilt = spec.tilt, sgn = spec.sgn, ph = i * 1.7 }
+		end
+	end
+	local function placeOrbit(o, center, rad, spin, ts, alpha)
+		local cf = CFrame.new(center) * o.tilt * CFrame.Angles(0, spin, 0)
+		o.hub.CFrame = cf
+		for q, a in ipairs(o.atts) do
+			local th = (q - 1) * math.pi / 2
+			a.CFrame = CFrame.fromMatrix(Vector3.new(math.cos(th) * rad, 0, math.sin(th) * rad), Vector3.new(-math.sin(th), 0, math.cos(th)), Vector3.yAxis)
+		end
+		for _, b in ipairs(o.beams) do
+			b.CurveSize0, b.CurveSize1 = rad * 0.5523, rad * 0.5523 -- Безье: P2 = A1 − Axis·CurveSize1 → четверть окружности
+			b.Transparency = NumberSequence.new(alpha)
+		end
+		for q, w in ipairs(o.thorns) do
+			local th = (q - 1) / #o.thorns * math.pi * 2 + 0.35
+			local rr = Vector3.new(math.cos(th), 0, math.sin(th))
+			local sz = Vector3.new(0.05, 0.3 * ts, 0.2 * ts)
+			w.Size = sz
+			w.Transparency = alpha
+			w.CFrame = cf * CFrame.fromMatrix(rr * (rad + sz.Y * 0.45), Vector3.yAxis, rr)
 		end
 	end
 	local function killOrbits()
 		for _, o in ipairs(orbits) do
-			o.tr.Enabled = false
-			Debris:AddItem(o.tr, 0.4)
-			Debris:AddItem(o.a0, 0.4)
-			Debris:AddItem(o.a1, 0.4)
+			pcall(function() o.hub:Destroy() end)
+			for _, w in ipairs(o.thorns) do
+				pcall(function() w:Destroy() end)
+			end
 		end
 		table.clear(orbits)
+	end
+	local function releaseOrbits()
+		for _, o in ipairs(orbits) do
+			o.rel = now()
+		end
+		task.delay(0.25, killOrbits)
+	end
+	-- спираль энергии на бьющей ноге: два тонких Trail на аттачментах, бегущих по винтовой вокруг голени
+	local spiral, spT = {}, 0
+	for i = 1, 2 do
+		local a0 = Instance.new("Attachment")
+		a0.Parent = rLeg
+		local a1 = Instance.new("Attachment")
+		a1.Parent = rLeg
+		local tr = Instance.new("Trail")
+		tr.Attachment0, tr.Attachment1 = a0, a1
+		tr.Texture = TEX_WHIP
+		tr.Color = (i == 1) and cs(0, SKY, 0.4, BLUE, 1, VIOLET) or cs(0, PINK, 0.4, VIOLET, 1, NAVY)
+		tr.LightEmission, tr.LightInfluence, tr.Brightness = 1, 0, 1.5
+		tr.Lifetime = 0.18
+		tr.MinLength = 0.02
+		tr.WidthScale = ns(0, 1, 1, 0.2)
+		tr.Transparency = ns(0, 0.1, 1, 1)
+		tr.Enabled = false
+		tr.Parent = rLeg
+		spiral[i] = { a0 = a0, a1 = a1, tr = tr, ph = (i - 1) * math.pi }
+		ours[a0], ours[a1], ours[tr] = true, true, true
+	end
+	local function updateSpiral(dt)
+		spT += dt
+		for _, s in ipairs(spiral) do
+			local ang = spT * 15 + s.ph
+			local y = math.sin(spT * 3.4 + s.ph * 0.5) * 0.8
+			local p = Vector3.new(math.cos(ang) * 0.5, y, math.sin(ang) * 0.5)
+			s.a0.Position = p
+			s.a1.Position = p + Vector3.new(0, 0.11, 0)
+		end
 	end
 	local ballIn = Instance.new("Attachment")
 	ballIn.Parent = workspace.Terrain
@@ -558,12 +722,12 @@ local function run()
 	local fallA = Instance.new("Attachment")
 	fallA.Parent = char:FindFirstChild("Head")
 	fallA.Position = Vector3.new(0, 3, 0)
-	local fall = emitter(fallA, {
-		Texture = TEX_PETAL, Color = PETALS, Size = ns(0, 0.22, 0.5, 0.35, 1, 0.1), Transparency = ns(0, 0.2, 0.8, 0.3, 1, 1),
-		Lifetime = NumberRange.new(2, 2.8), Speed = NumberRange.new(0.5, 1.2), Rate = 0, Drag = 1,
-		Rotation = NumberRange.new(-360, 360), RotSpeed = NumberRange.new(-120, 120), Acceleration = Vector3.new(0, -1.2, 0),
+	local fall = emitter(fallA, petalProps({
+		Lifetime = NumberRange.new(2.2, 3), Speed = NumberRange.new(0.4, 1), Rate = 0, Drag = 1,
+		RotSpeed = NumberRange.new(-90, 90), Acceleration = Vector3.new(0.4, -1.1, 0),
 		Shape = Enum.ParticleEmitterShape.Disc, EmissionDirection = Enum.NormalId.Bottom,
-	})
+		Size = ns(0, 0.14, 0.5, 0.22, 1, 0.12), Transparency = ns(0, 0.6, 0.15, 0.1, 0.85, 0.25, 1, 1),
+	}))
 	fall.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
 	ours[legInA], ours[fallA] = true, true
 	local top, bot, fade = makeGui()
@@ -626,6 +790,11 @@ local function run()
 		for _, o in ipairs({ ballIn, legInA, fallA }) do
 			pcall(function() o:Destroy() end)
 		end
+		for _, s in ipairs(spiral) do
+			for _, o in ipairs({ s.tr, s.a0, s.a1 }) do
+				pcall(function() o:Destroy() end)
+			end
+		end
 		table.clear(emitters)
 	end
 	cleanup = restoreAll
@@ -642,6 +811,7 @@ local function run()
 	local sceneT, clipT = 0, 0
 	local phase = "sprint"
 	local contactAt, hitAt, finishAt = nil, nil, nil
+	local hitClock, landed, kickCam = nil, false, nil
 	local ballFrom, ballT0, FLIGHT = nil, nil, 0.42
 	local log = {}
 	_G.V24LOG = log
@@ -696,6 +866,9 @@ local function run()
 		end
 	end)
 	local function scaleNow()
+		if hitClock and now() - hitClock < 0.07 then -- короткий hitstop на попадании
+			return 0.03
+		end
 		if phase == "kick" then
 			if contactAt and sceneT < contactAt + HITSTOP then
 				return 0
@@ -726,20 +899,29 @@ local function run()
 				c = Vector3.new(c.X, gy + 1.6, c.Z)
 				return CFrame.lookAt(c, body + right * 1.2 - up * 0.4), 55
 			end
-		elseif phase == "kick" or (phase == "flight" and sceneT < (ballT0 or 0) + 0.06) then
+		elseif phase == "kick" then
 			local k = math.clamp((clipT - SLOW_FROM) / (CONTACT_CLIP - SLOW_FROM), 0, 1)
 			k = k * k * (3 - 2 * k)
 			-- сбоку от бьющей ноги, чуть спереди; медленный наезд к стопе и мячу на замедлении
 			local c = KP(7.0 - 1.3 * k, -1.55 - 0.25 * k, -1.6 + 0.6 * k)
 			return CFrame.lookAt(c, KP(-0.1, -1.6 - 0.2 * k, 1.1 - 0.5 * k)), 50 - 8 * k
-		elseif phase == "flight" then
+		elseif phase == "flight" or (phase == "hit" and hitClock and now() - hitClock < 0.09) then
+			-- без склейки: камера удара плавно разворачивается и садится на хвост мячу
 			local bp = ball.Position
-			local c = bp - look * 5.5 + right * 1.6 + up * 1.4
-			return CFrame.lookAt(c, bp + look * 3), 62
+			local a = math.clamp((sceneT - (ballT0 or sceneT)) / FLIGHT, 0, 1)
+			local e = a * a * (3 - 2 * a)
+			local from = kickCam or camCF
+			local to = bp - look * 4.4 + right * 1.5 + up * 0.85
+			local arc = math.sin(math.pi * e)
+			local c = from.Position:Lerp(to, e) + right * (2.2 * arc) + up * (1.1 * arc) -- дуга вокруг ноги, а не сквозь неё
+			local aim = (from.Position + from.LookVector * 6):Lerp(bp + look * 2.5, math.min(1, e * 1.6))
+			return CFrame.lookAt(c, aim), 42 + 12 * e
 		elseif phase == "hit" then
-			local c = dPos + right * 8.5 - look * 1.0 + up * 1.3
-			local tgt = dPos:Lerp(dRoot.Position, 0.6) + look * 1.2
-			return CFrame.lookAt(c, tgt), 50
+			-- средний план сбоку соперника, камера едет за ним и чуть отъезжает (не резкий общий план)
+			local mid = dPos:Lerp(dRoot.Position, 0.55)
+			local h = math.clamp(now() - (hitClock or now()), 0, 1)
+			local c = mid + right * (5.8 + 1.4 * h) - look * (2.4 - 0.6 * h) + up * (0.9 + 0.3 * h)
+			return CFrame.lookAt(c, mid + up * 0.2), 48 + 4 * h
 		else
 			local body = char.LowerTorso.Position
 			local f = math.clamp((sceneT - (finishAt or sceneT)) / 2.6, 0, 1)
@@ -757,8 +939,12 @@ local function run()
 		if done then
 			return
 		end
+		player:SetAttribute("V24_PH", string.format("%s %.3f", phase, sceneT)) -- отладка: текущая фаза
 		local fz = player:GetAttribute("V24_FREEZE") -- отладка: стоп-кадр сцены в момент t (для снимков)
 		if fz and sceneT >= fz then
+			if not frozenAt then
+				frozenAt = os.clock()
+			end
 			for _, e in ipairs(emitters) do
 				if e.Parent then
 					e.TimeScale = 0
@@ -770,6 +956,10 @@ local function run()
 				setPose(lastPoseTbl)
 			end
 			return
+		end
+		if frozenAt then
+			frozenAcc += os.clock() - frozenAt
+			frozenAt = nil
 		end
 		dt = math.min(dt, 1 / 20)
 		local scale = scaleNow()
@@ -802,6 +992,9 @@ local function run()
 				footTrail.Enabled = true
 				swirl.Rate = 30
 				makeOrbits()
+				for _, s in ipairs(spiral) do
+					s.tr.Enabled = true
+				end
 				sound("ElecWhoosh", 0.7, 1.1)
 				sound("Riser", 0.4, 1.15)
 			end
@@ -825,18 +1018,24 @@ local function run()
 			local k = math.clamp(clipT / CONTACT_CLIP, 0, 1)
 			local bp = ball.Position
 			ballIn.WorldPosition = bp
-			inward.Rate = 30 + 110 * k
-			legIn.Rate = 20 + 80 * k
-			legAura.Rate = 40 + 90 * k
+			inward.Rate = 20 + 60 * k
+			legIn.Rate = 10 + 40 * k
+			legAura.Rate = 15 + 35 * k
+		end
+		if #orbits > 0 then
+			local k = math.clamp(clipT / CONTACT_CLIP, 0, 1)
 			for _, o in ipairs(orbits) do
-				local ang = o.ph + sceneT * (7 + 10 * k)
-				local rad = 2.3 - 1.4 * k
-				local cfo = CFrame.new(bp) * o.tilt
-				local p = cfo:PointToWorldSpace(Vector3.new(math.cos(ang) * rad, 0, math.sin(ang) * rad))
-				o.a0.WorldPosition = p
-				o.a1.WorldPosition = p + cfo.UpVector * (0.12 + 0.1 * k)
+				local rad, alpha, ts
+				if o.rel then
+					local r = math.clamp((now() - o.rel) / 0.22, 0, 1)
+					rad, alpha, ts = 0.95 + 3.0 * (1 - (1 - r) ^ 2), 0.1 + 0.9 * r, 1.2 - 0.5 * r
+				else
+					rad, alpha, ts = 2.1 - 1.15 * k, 0.45 - 0.35 * k, 0.45 + 0.75 * k
+				end
+				placeOrbit(o, ball.Position, rad, o.ph + o.sgn * sceneT * (2.5 + 6 * k), ts, alpha)
 			end
 		end
+		updateSpiral(dt * math.max(scale, 0.35))
 		if finishAt and sceneT > finishAt + 1.0 then
 			legAura.Rate, legStreak.Rate = 0, 0
 		end
@@ -866,29 +1065,36 @@ local function run()
 				local q = Vector3.new(math.clamp(lp.X, -hs.X, hs.X), math.clamp(lp.Y, -hs.Y, hs.Y), math.clamp(lp.Z, -hs.Z, hs.Z))
 				log.contactSurface = (rFoot.CFrame:PointToWorldSpace(q) - ball.Position).Magnitude
 			end
-			flash(cp, 2.4, 0.2, WHITE)
-			shockRing(cp, look, 10, 0.35, VIOLET)
-			shockRing(cp, look, 6.5, 0.28, WHITE, 0.6)
-			shockRing(Vector3.new(cp.X, gy + 0.05, cp.Z), up, 9, 0.4, PINK)
-			killOrbits()
+			-- контакт без белого шара: искра чуть впереди мяча (стопа и мяч видны), тонкая волна вдоль удара,
+			-- кольцо по земле, терновые орбиты разлетаются, немного лепестков и тонких молний
+			glint(ball.Position + look * 0.7, 1.3, 0.1)
+			meshFx("VFX_Shock", "Shock_Wind", CFrame.lookAt(cp + look * 0.5, cp + look * 2) * CFrame.Angles(-math.pi / 2, 0, 0), 0.15, 0.6, 0.3, BLUE, 1.2)
+			shockRing(cp + look * 0.4, look, 5.5, 0.3, VIOLET)
+			meshFx("VFX_Shock", "Shock_Flat", CFrame.new(cp.X, gy + 0.06, cp.Z), 0.12, 0.95, 0.42, PINK, 1.1)
+			releaseOrbits()
 			inward.Rate, legIn.Rate = 0, 0
-			burst(cp, 45, 22, 0.35, TEX_STREAK, ENERGY, ns(0, 1.2, 1, 0.05)).Orientation = Enum.ParticleOrientation.VelocityParallel
-			burst(cp, 50, 12, 1.1, TEX_PETAL, PETALS)
-			for i = 1, 6 do
-				local d = (look * 0.6 + Vector3.new(math.random() - 0.5, math.random() * 0.8, math.random() - 0.5)).Unit
-				bolt(cp, cp + d * (2.5 + math.random() * 2.5), 0.07, 0.24, i % 2 == 0 and VIOLET or WHITE)
+			burst(cp, 18, 18, 0.22, TEX_STREAK, ENERGY, ns(0, 0.6, 1, 0.05)).Orientation = Enum.ParticleOrientation.VelocityParallel
+			petalBurst(cp, 16, 7, 1.1, look, 80)
+			for i = 1, 3 do
+				local d = (look * 0.8 + Vector3.new(math.random() - 0.5, math.random() * 0.6, math.random() - 0.5)).Unit
+				bolt(cp, cp + d * (1.6 + math.random() * 1.4), 0.045, 0.18, i % 2 == 0 and VIOLET or SKY)
 			end
 			impactText()
 			sound("SubBoom", 1.2, 0.85)
 			sound("Impact", 1, 1.15)
 			sound("Crash", 0.5, 1.3)
 			shakeA = 1.0
-			legAura:Emit(30)
 		end
 		if phase == "kick" and contactAt and sceneT >= contactAt + HITSTOP then
 			phase = "flight"
+			kickCam = camCF
 			ballFrom = ball.Position
 			ballT0 = sceneT
+			task.delay(0.35, function()
+				for _, s in ipairs(spiral) do
+					s.tr.Enabled = false
+				end
+			end)
 			bTrail.Enabled = true
 			bSpark.Rate, bPetals.Rate = 60, 40
 			legAura.Rate, legStreak.Rate = 0, 0
@@ -903,40 +1109,34 @@ local function run()
 			end
 			if a >= 1 and not hitAt then
 				hitAt = sceneT
+				hitClock = now()
 				phase = "hit"
 				bSpark.Rate, bPetals.Rate = 0, 0
 				bTrail.Enabled = false
-				flash(chest, 1.6, 0.16, WHITE)
-				shockRing(chest, look, 13, 0.5, VIOLET)
-				shockRing(chest, look, 8, 0.4, PINK, 0.6)
-				shockRing(Vector3.new(chest.X, groundY(dPos) + 0.05, chest.Z), up, 15, 0.65, VIOLET)
-				burst(chest, 70, 7, 1.6, TEX_PETAL, PETALS, ns(0, 0.35, 0.4, 0.6, 1, 0.15))
-				do -- читаемая реакция: короткая вспышка-силуэт соперника (белый → фиолетовый)
-					local hl = Instance.new("Highlight")
-					hl.FillColor, hl.OutlineColor = WHITE, VIOLET
-					hl.FillTransparency, hl.OutlineTransparency = 0.1, 0
-					hl.DepthMode = Enum.HighlightDepthMode.Occluded
-					hl.Adornee = dummy
-					hl.Parent = fxRoot
-					task.delay(0.12, function()
-						tween(hl, 0.35, { FillTransparency = 1, OutlineTransparency = 1 })
-					end)
-				end
-				burst(chest, 40, 26, 0.35, TEX_STREAK, ENERGY, ns(0, 1.4, 1, 0.05)).Orientation = Enum.ParticleOrientation.VelocityParallel
-				for i = 1, 7 do
-					local d = (look + Vector3.new(math.random() - 0.5, math.random() - 0.2, math.random() - 0.5)).Unit
-					bolt(chest, chest + d * (3 + math.random() * 2.5), 0.05, 0.22, i % 2 == 0 and VIOLET or WHITE)
+				-- локальный burst вместо светящегося силуэта: маленькая искра у груди, тонкая ударная волна СКВОЗЬ корпус,
+				-- тонкие кольца, лепестки конусом назад, 4 тонкие молнии
+				glint(chest - look * 0.7, 2.0, 0.1)
+				meshFx("VFX_Shock", "Shock_Wind", function()
+					return CFrame.lookAt(chest + look * 0.6, chest + look * 2) * CFrame.Angles(-math.pi / 2, 0, 0)
+				end, 0.2, 0.85, 0.34, VIOLET, 1.3)
+				shockRing(chest, look, 7, 0.32, VIOLET)
+				shockRing(chest + look * 0.9, look, 4.5, 0.26, PINK, 0.6)
+				petalBurst(chest + look * 0.3, 26, 9, 1.4, look, 70)
+				burst(chest, 16, 20, 0.22, TEX_STREAK, ENERGY, ns(0, 0.7, 1, 0.05)).Orientation = Enum.ParticleOrientation.VelocityParallel
+				for i = 1, 4 do
+					local d = (look + Vector3.new(math.random() - 0.5, math.random() - 0.3, math.random() - 0.5) * 1.2).Unit
+					bolt(chest, chest + d * (1.8 + math.random() * 1.6), 0.04, 0.16, i % 2 == 0 and VIOLET or SKY)
 				end
 				sound("Impact", 1, 0.95)
 				sound("RockSmash", 0.8, 1.1)
 				sound("SubBoom", 1, 0.75)
-				shakeA = 1.2
+				shakeA = 0.9
 				local bounceFrom = chest
 				local dropTo = (groundY(dPos - look * 4) + 0.625) - chest.Y
 				task.spawn(function()
-					local t0 = os.clock()
-					while os.clock() - t0 < 0.7 and ball.Parent do
-						local a2 = (os.clock() - t0) / 0.7
+					local t0 = now()
+					while now() - t0 < 0.7 and ball.Parent do
+						local a2 = (now() - t0) / 0.7
 						ball.CFrame = CFrame.new(bounceFrom - look * (4 * a2) + Vector3.new(0, 2.2 * math.sin(a2 * math.pi) + dropTo * a2, 0)) -- отскок и падение на землю
 						RunService.Heartbeat:Wait()
 					end
@@ -944,23 +1144,43 @@ local function run()
 			end
 		end
 		if hitAt then
-			local a = math.clamp((sceneT - hitAt - 0.05) / 0.55, 0, 1) -- 0.05 с: удар «вжимает» соперника, потом отлёт
-			local e = 1 - (1 - a) ^ 2
-			local back = look * (5.5 * e)
-			local lift = math.sin(math.min(a / 0.8, 1) * math.pi) * 1.6
-			local k2 = math.clamp(a * 1.3, 0, 1)
-			local tilt = math.rad(-85) * k2
-			local dg = groundY(dPos + back)
+			-- реакция тела: 0.06 с соперника складывает вокруг мяча (корпус вперёд, руки вперёд, голова вниз),
+			-- потом отлёт назад с разворотом, падение на спину и пыль/лепестки при приземлении
+			local c = sceneT - hitAt
+			local back, lift, tilt, yaw, fold
+			if c < 0.06 then
+				local q = c / 0.06
+				back, lift, tilt, yaw, fold = 0.35 * q, 0, math.rad(-22) * q, 0, q
+			else
+				local a = math.clamp((c - 0.06) / 0.56, 0, 1)
+				local e = 1 - (1 - a) ^ 2
+				back = 0.35 + 6.0 * e
+				lift = math.sin(a * math.pi) * 1.5
+				tilt = math.rad(-22) + math.rad(102) * math.clamp(a * 1.25, 0, 1)
+				yaw = math.rad(28) * e
+				fold = math.max(0, 1 - (c - 0.06) / 0.2)
+				if a >= 1 and not landed then
+					landed = true
+					local lp = dPos + look * 6.35
+					lp = Vector3.new(lp.X, groundY(lp) + 0.08, lp.Z)
+					meshFx("VFX_Shock", "Shock_Flat", CFrame.new(lp), 0.15, 0.9, 0.45, PINK, 1.0)
+					petalBurst(lp + up * 0.3, 10, 4, 1.2, up, 60)
+					sound("RockSmash", 0.5, 0.85)
+					shakeA = math.max(shakeA, 0.45)
+				end
+			end
+			local k2 = math.clamp(tilt / math.rad(80), 0, 1)
+			local dg = groundY(dPos + look * back)
 			local hgt = (dHome.Position.Y - groundY(dPos)) * (1 - k2) + 0.6 * k2
-			local pos = Vector3.new(dPos.X, dg + hgt + lift, dPos.Z) + back
-			dRoot.CFrame = CFrame.lookAt(pos, pos - look) * CFrame.Angles(tilt, 0, 0)
-			local r = math.clamp(a * 2, 0, 1)
+			local pos = Vector3.new(dPos.X, dg + hgt + lift, dPos.Z) + look * back
+			dRoot.CFrame = CFrame.lookAt(pos, pos - look) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(tilt, 0, 0)
+			local r = math.clamp((c - 0.06) / 0.3, 0, 1)
 			if dMotors["Right Shoulder"] then
-				dSet("Right Shoulder", CFrame.Angles(0, 0, math.rad(110) * r))
-				dSet("Left Shoulder", CFrame.Angles(0, 0, math.rad(-110) * r))
-				dSet("Right Hip", CFrame.Angles(0, 0, math.rad(35) * r))
-				dSet("Left Hip", CFrame.Angles(0, 0, math.rad(-20) * r))
-				dSet("Neck", CFrame.Angles(math.rad(25) * r, 0, 0))
+				dSet("Right Shoulder", CFrame.Angles(0, 0, math.rad(40) * fold + math.rad(110) * r))
+				dSet("Left Shoulder", CFrame.Angles(0, 0, math.rad(-40) * fold + math.rad(-110) * r))
+				dSet("Right Hip", CFrame.Angles(0, 0, math.rad(25) * fold + math.rad(35) * r))
+				dSet("Left Hip", CFrame.Angles(0, 0, math.rad(-25) * fold + math.rad(-20) * r))
+				dSet("Neck", CFrame.Angles(math.rad(-30) * fold + math.rad(30) * r, 0, 0))
 			end
 			if phase == "hit" and sceneT > hitAt + 1.0 then
 				phase = "finish"
@@ -978,8 +1198,11 @@ local function run()
 
 		local target, fov = shotCam()
 		local key = phase .. ((phase == "sprint" and sceneT < 0.5) and "1" or "")
-		if key == "flight" and sceneT < (ballT0 or 0) + 0.06 then
-			key = "kick"
+		if key == "hit" and hitClock and now() - hitClock < 0.09 then
+			key = "flight"
+		end
+		if key == "flight" then
+			lastPhaseCam = "flight" -- переход из кадра удара без склейки (цель сама стартует с kickCam)
 		end
 		if key ~= lastPhaseCam then
 			camCF = target
@@ -988,7 +1211,7 @@ local function run()
 			camCF = camCF:Lerp(target, 1 - math.exp(-dt * 14))
 		end
 		shakeA *= math.exp(-dt * 10)
-		local tt = os.clock() * 40
+		local tt = now() * 40
 		local sh = CFrame.new(math.noise(tt, 0.3) * shakeA * 0.35, math.noise(0.7, tt) * shakeA * 0.35, 0)
 			* CFrame.Angles(0, 0, math.noise(tt, 2.2) * shakeA * 0.02)
 		camera.CameraType = Enum.CameraType.Scriptable
@@ -1053,3 +1276,4 @@ game:GetService("UserInputService").InputBegan:Connect(function(input, gp)
 		player:SetAttribute("V24_CINE", true)
 	end
 end)
+
