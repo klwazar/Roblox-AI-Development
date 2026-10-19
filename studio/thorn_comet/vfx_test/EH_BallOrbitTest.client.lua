@@ -1,10 +1,15 @@
 --!nonstrict
--- EH_BallOrbit — изолированный игровой тест модуля A (Event Horizon / Thorn Comet), Play.
--- НЕ трогает AbilityTest / BXAnims / v23 / V24CineTest. Ассеты: ReplicatedStorage.EH_VFX.EH_BallOrbit
--- (меши загружены через 3D Importer, текстуры — Asset Manager). Никакого EditableMesh / HTTP.
--- Запуск в Play: кнопки внизу слева на экране, или клавиши J — ракурс 3/4, K — сбоку, L — затемнённый свет вкл/выкл.
--- (F9/F10 заняты Roblox: консоль разработчика и т.п. — поэтому не они.)
--- Тайминг = Blender-превью (96 кадров @30 fps, 3.2 с): рост сегментов → вращение/напряжение → сжатие → контакт (2.43 с) → распад по вектору удара.
+-- EH_BallOrbit — изолированный игровой тест модуля A (Event Horizon / Thorn Comet), Play. ART ITERATION 2.
+-- НЕ трогает AbilityTest / BXAnims / v23 / V24CineTest. Ассеты те же (повторно не загружались):
+-- ReplicatedStorage.EH_VFX.EH_BallOrbit (меши 3D Importer + текстуры), ReplicatedStorage.VFX3D.VFX_Shock.Shock_Wind (свой меш).
+-- Никакого EditableMesh / HTTP.
+-- Запуск в Play: кнопки внизу слева, или клавиши J — ракурс 3/4, K — сбоку, L — затемнённый свет вкл/выкл.
+-- Хореография (кадры @30 fps):
+--   1–24   сегменты вырастают по очереди, спокойное вращение
+--   24–56  напряжение: вращение медленно разгоняется, лепестки идут за лозой
+--   56–73  стягивание к мячу асимметрично (ArcB → Main → ArcA), резкий разгон, 2 импульса по жиле, свет внутри мяча растёт
+--   74–78  контакт: hitstop (всё замирает на пике), короткая вспышка контура
+--   78–100 выброс: дуги выстреливают по вектору полёта и рвутся, узкая рваная волна, мяч улетает с тонким шлейфом, лепестки следом
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
@@ -15,46 +20,72 @@ local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
 local FPS = 30
 local F_CONTACT = 74
-local F_END = 96
-local HOLD = 0.6 -- пауза в конце, чтобы рассмотреть
+local F_HIT_END = 78 -- конец hitstop
+local F_END = 100
+local HOLD = 0.6
 local P = function(x, y, z) -- Blender (x,y,z) -> Roblox (x,z,-y)
 	return Vector3.new(x, z, -y)
 end
-local KICK_LOCAL = P(0.8, 0.6, 0.1).Unit
+local KICK_LOCAL = Vector3.new(-0.8, 0.1, -0.6).Unit -- направление полёта мяча в осях «сцены»: влево-вдаль (зеркально Blender, чтобы мяч не летел в камеру 3/4)
 -- 3D Importer кладёт геометрию повёрнутой на 180° вокруг Y относительно осей Blender-экспорта (проверено в Studio)
-local MESHFIX = CFrame.Angles(0, math.pi, 0) -- направление удара в осях «сцены» мяча (как в Blender)
+local MESHFIX = CFrame.Angles(0, math.pi, 0)
+
+local VIOLET = Color3.fromRGB(150, 60, 255)
+local MAGENTA = Color3.fromRGB(255, 70, 190)
+local NAVY = Color3.fromRGB(40, 60, 220)
 
 local dark = false
 local running = false
 
--- ключи Blender → функция времени (гладкая интерполяция между ключами, как bezier по умолчанию)
-local function keyed(keys, f)
-	if f <= keys[1][1] then
-		return keys[1][2]
-	end
-	for i = 1, #keys - 1 do
-		local a, b = keys[i], keys[i + 1]
-		if f <= b[1] then
-			local t = (f - a[1]) / (b[1] - a[1])
-			t = t * t * (3 - 2 * t)
-			return a[2] + (b[2] - a[2]) * t
-		end
-	end
-	return keys[#keys][2]
+local function clamp01(x)
+	return math.clamp(x, 0, 1)
+end
+local function smooth(x)
+	x = clamp01(x)
+	return x * x * (3 - 2 * x)
+end
+local function easeIn(x, p)
+	return clamp01(x) ^ (p or 2)
+end
+local function easeOut(x, p)
+	return 1 - (1 - clamp01(x)) ^ (p or 3)
 end
 
-local SPIN = { -- градусы вокруг локальной оси рига (Blender Z = Roblox Y)
-	Main = { { 1, 0 }, { 24, 35 }, { 58, 150 }, { 73, 330 } },
-	ArcA = { { 1, 0 }, { 24, -30 }, { 58, -120 }, { 73, -270 } },
-	ArcB = { { 1, 0 }, { 24, 50 }, { 58, 170 }, { 73, 380 } },
-}
-local RSCALE = {
-	Main = { { 1, 1 }, { 40, 1.03 }, { 56, 1 }, { 73, 0.82 } },
-	ArcA = { { 1, 1 }, { 40, 1.03 }, { 56, 1 }, { 73, 0.72 } },
-	ArcB = { { 1, 1 }, { 40, 1.03 }, { 56, 1 }, { 73, 0.82 } },
-}
+-- угол вращения рига: ω = w0 + w1·u^2.2 (u — разгон от кадра 40 к 73) → в начале спокойно, перед контактом резко
+local SPIN = { Main = { 1.0, 21 }, ArcA = { -0.8, -17 }, ArcB = { 1.25, 25 } }
+local function spinDeg(rig, f)
+	local w0, w1 = SPIN[rig][1], SPIN[rig][2]
+	f = math.min(f, F_CONTACT)
+	local u = clamp01((f - 40) / 33)
+	return w0 * f + w1 * 33 / 3.2 * u ^ 3.2
+end
+-- асимметричное стягивание: у каждой дуги свой момент и сила
+local PULL = { ArcB = { 50, 69, 0.76 }, Main = { 55, 73, 0.8 }, ArcA = { 61, 73, 0.66 } }
+local function rigScale(rig, f)
+	local a, b, s = PULL[rig][1], PULL[rig][2], PULL[rig][3]
+	local breath = 1 + 0.03 * math.sin(math.pi * clamp01((f - 24) / 30))
+	return breath * (1 + (s - 1) * easeIn((f - a) / (b - a), 2.4))
+end
 local APPEAR = { Main = function(s) return 2 + 3 * (s - 1) end, ArcA = function(s) return 10 + 4 * (s - 1) end, ArcB = function(s) return 16 + 4 * (s - 1) end }
-local EMIT = { { 1, 3 }, { 24, 5 }, { 56, 7 }, { 72, 14 }, { 74, 22 }, { 80, 9 }, { 96, 4 } } -- мощность свечения Blender
+-- напряжение 0..1 (свет, контур, свечение жил)
+local function tension(f)
+	if f < F_CONTACT then
+		return 0.15 + 0.25 * smooth((f - 20) / 36) + 0.6 * easeIn((f - 56) / 18, 2)
+	elseif f < F_HIT_END then
+		return 1.15
+	end
+	return 1.15 * (1 - easeOut((f - F_HIT_END) / 14, 2))
+end
+-- импульс по жиле: волна бежит по сегментам S1→S6 главной орбиты
+local PULSES = { 58, 67 }
+local function pulse(seg, f)
+	local v = 0
+	for _, f0 in ipairs(PULSES) do
+		local d = f - (f0 + (seg - 1) * 1.3)
+		v = math.max(v, math.exp(-(d * d) / 2.2))
+	end
+	return v
+end
 
 local function run(view)
 	if running then
@@ -71,7 +102,10 @@ local function run(view)
 	local fx = Instance.new("Folder")
 	fx.Name = "EH_BallOrbitTest_FX"
 	fx.Parent = workspace
-	-- сцена: мяч в 6 стадах перед персонажем на высоте 0.625 над землёй
+	local orbitModel = Instance.new("Model")
+	orbitModel.Name = "Orbit"
+	orbitModel.Parent = fx
+	-- сцена: мяч в 6 стадах перед персонажем
 	local fwd = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z).Unit
 	local params = RaycastParams.new()
 	params.FilterDescendantsInstances = { char, fx }
@@ -80,7 +114,6 @@ local function run(view)
 	local hit = workspace:Raycast(p0 + Vector3.new(0, 10, 0), Vector3.new(0, -40, 0), params)
 	local ground = hit and hit.Position.Y or (hrp.Position.Y - 3)
 	local center = Vector3.new(p0.X, ground + 0.625 + 0.4, p0.Z)
-	-- «сцена» мяча: -Z смотрит от персонажа (удар уходит вперёд-вправо и чуть вверх)
 	local scene = CFrame.lookAt(center, center + fwd)
 	local kick = scene:VectorToWorldSpace(KICK_LOCAL)
 
@@ -99,6 +132,33 @@ local function run(view)
 	end
 	ball.Anchored = true
 	ball.CFrame = CFrame.new(center)
+	-- свет энергии внутри мяча: подсвечивает лозы изнутри и растёт с напряжением
+	local lightAnchor = Instance.new("Part")
+	lightAnchor.Name = "EH_Light"
+	lightAnchor.Anchored, lightAnchor.CanCollide, lightAnchor.CanQuery, lightAnchor.CanTouch = true, false, false, false
+	lightAnchor.Transparency, lightAnchor.Size = 1, Vector3.new(0.1, 0.1, 0.1)
+	lightAnchor.CFrame = CFrame.new(center)
+	lightAnchor.Parent = fx
+	local glow = Instance.new("PointLight")
+	glow.Color, glow.Range, glow.Brightness, glow.Shadows = VIOLET, 5, 0, false
+	glow.Parent = lightAnchor
+	-- тонкий шлейф мяча (включается в выбросе)
+	local ta0 = Instance.new("Attachment")
+	ta0.Position = Vector3.new(0, 0.28, 0)
+	ta0.Parent = ball
+	local ta1 = Instance.new("Attachment")
+	ta1.Position = Vector3.new(0, -0.28, 0)
+	ta1.Parent = ball
+	local trail = Instance.new("Trail")
+	trail.Attachment0, trail.Attachment1 = ta0, ta1
+	trail.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, MAGENTA), ColorSequenceKeypoint.new(0.5, VIOLET), ColorSequenceKeypoint.new(1, NAVY) })
+	trail.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(1, 1) })
+	trail.WidthScale = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0.1) })
+	trail.LightEmission, trail.LightInfluence, trail.Brightness = 1, 0, 1.6
+	trail.Lifetime = 0.22
+	trail.FaceCamera = true
+	trail.Enabled = false
+	trail.Parent = ball
 
 	local rigBase = {
 		Main = tpl:GetAttribute("Rig_Main"),
@@ -112,69 +172,84 @@ local function run(view)
 			petalSrc = src
 		elseif src:IsA("MeshPart") then
 			local c = src:Clone()
-			c.Parent = fx
+			c.Parent = orbitModel
 			local s = {
 				part = c, rig = src:GetAttribute("Rig"), seg = src:GetAttribute("Seg"), kind = src:GetAttribute("Kind"),
-				off = src:GetAttribute("Offset"), size = src.Size, sa = c:FindFirstChildOfClass("SurfaceAppearance"),
+				off = src:GetAttribute("Offset"), size = src.Size, sa = c:FindFirstChildOfClass("SurfaceAppearance"), col = src.Color,
 			}
 			s.f0 = APPEAR[s.rig](s.seg)
-			if s.kind == "rim" then
-				-- кромка ForceField в тёмной сцене иначе забивает тёмное ядро лозы — приглушаем
-				c.Color = src.Color:Lerp(Color3.new(0, 0, 0), dark and 0.55 or 0.2)
-			end
 			table.insert(segs, s)
 		end
 	end
-	-- общий для пары core/rim случайный разлёт
+	-- контур силуэта лозы: локальная фиолетово-маджента кромка, читается и днём, и в темноте; растёт с напряжением
+	local hl = Instance.new("Highlight")
+	hl.Adornee = orbitModel
+	hl.FillTransparency = 1
+	hl.OutlineColor = VIOLET
+	hl.OutlineTransparency = 0.8
+	hl.DepthMode = Enum.HighlightDepthMode.Occluded
+	hl.Parent = fx
+
+	-- разлёт при выбросе: в основном по вектору полёта, немного радиально
 	local rng = Random.new(11)
 	local fly = {}
 	for _, s in ipairs(segs) do
 		local key = s.rig .. s.seg
 		if not fly[key] then
-			fly[key] = { k = rng:NextNumber(1.6, 2.6), r = rng:NextNumber(0.5, 1.0), up = rng:NextNumber(-0.2, 0.4),
-				rot = Vector3.new(rng:NextNumber(-1.5, 1.5), rng:NextNumber(-2, 2), rng:NextNumber(-1.5, 1.5)), dur = rng:NextInteger(14, 20) }
+			fly[key] = { k = rng:NextNumber(3.2, 5.0), r = rng:NextNumber(0.2, 0.5), up = rng:NextNumber(-0.1, 0.35),
+				rot = Vector3.new(rng:NextNumber(-1.2, 1.2), rng:NextNumber(-1.6, 1.6), rng:NextNumber(-1.2, 1.2)),
+				dur = rng:NextInteger(10, 15), delay = rng:NextNumber(0, 2.5) }
 		end
 		s.fly = fly[key]
 	end
-	-- лепестки: 3D-меш, едут по главной орбите, в распаде — по вектору удара
+	-- лепестки: крупнее и разного размера, идут вслед за головой главной лозы, кувыркаются вокруг своих осей
 	local petals = {}
 	if petalSrc then
-		for i = 1, 10 do
+		for i = 1, 14 do
 			local p = petalSrc:Clone()
+			p.Color = Color3.fromRGB(255, 205, 230)
 			p.Parent = fx
-			table.insert(petals, { part = p, a = 2 * math.pi * i / 10 + rng:NextNumber(-0.2, 0.2), rad = 1.25 + rng:NextNumber(-0.1, 0.25),
-				z = rng:NextNumber(-0.25, 0.25), fin = 6 + 3 * (i - 1), vel = rng:NextNumber(2.0, 3.2),
-				side = Vector3.new(rng:NextNumber(-0.6, 0.6), rng:NextNumber(0.1, 0.8), rng:NextNumber(-0.6, 0.6)) })
+			local big = (i % 3 == 0) and rng:NextNumber(1.9, 2.4) or rng:NextNumber(1.1, 1.6)
+			table.insert(petals, {
+				part = p, size = petalSrc.Size * big, a = 2 * math.pi * i / 14 + rng:NextNumber(-0.25, 0.25),
+				rad = 1.3 + rng:NextNumber(-0.05, 0.35), z = rng:NextNumber(-0.3, 0.3), fin = 8 + 3 * (i - 1) * 0.8,
+				axis = Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(-1, 1), rng:NextNumber(-1, 1)).Unit, spin = rng:NextNumber(4, 9),
+				vel = rng:NextNumber(3.0, 5.0), side = Vector3.new(rng:NextNumber(-0.8, 0.8), rng:NextNumber(0.2, 0.9), rng:NextNumber(-0.8, 0.8)),
+				sway = rng:NextNumber(0, 6.28),
+			})
 		end
 	end
+	-- узкая рваная волна по вектору полёта (свой меш Shock_Wind из VFX3D)
+	local wave
+	pcall(function()
+		local w = RS.VFX3D.VFX_Shock.Shock_Wind:Clone()
+		w.Anchored, w.CanCollide, w.CanQuery, w.CanTouch, w.CastShadow = true, false, false, false, false
+		local sa = w:FindFirstChildOfClass("SurfaceAppearance")
+		if sa then
+			sa.Color, sa.EmissiveTint, sa.EmissiveStrength = VIOLET, MAGENTA, 2
+		end
+		w.Transparency = 1
+		w.Parent = fx
+		wave = { part = w, size = w.Size }
+	end)
 
 	local cc
 	if dark then
 		cc = Instance.new("ColorCorrectionEffect")
-		cc.Brightness, cc.Contrast, cc.Saturation = -0.18, 0.2, 0.1
+		cc.Brightness, cc.Contrast, cc.Saturation = -0.32, 0.28, -0.15
+		cc.TintColor = Color3.fromRGB(185, 190, 255) -- ночной сине-фиолетовый: проверка читаемости терна в тёмной сцене
 		cc.Parent = Lighting
 	end
 	local oldType, oldCF, oldFov = camera.CameraType, camera.CFrame, camera.FieldOfView
 	camera.CameraType = Enum.CameraType.Scriptable
 	-- ракурсы: 3/4 (как Blender-превью) и сбоку — перпендикулярно линии полёта мяча
-	local camPos = view == "side" and scene:PointToWorldSpace(Vector3.new(3.72, 0.6, 4.96)) or scene:PointToWorldSpace(P(4.8, -6.5, 2.1) * 0.62)
-	local camCF = CFrame.lookAt(camPos, center + kick * 0.25)
-	camera.CFrame = camCF
-	camera.FieldOfView = 46
+	local camPos = view == "side" and scene:PointToWorldSpace(Vector3.new(3.6, 0.55, -4.8)) or scene:PointToWorldSpace(Vector3.new(2.9, 1.25, 3.9)) -- справа-сзади (как Blender-превью); мяч уходит влево-вдаль, не в камеру
+	local camBase = CFrame.lookAt(camPos, center + kick * 0.2)
 
-	local released = {}
 	local t0 = os.clock()
 	local frames, tEnd = 0, F_END / FPS + HOLD
 	local BIND = "EH_BallOrbitTest"
-	local conn = {}
-	function conn:Disconnect()
-		RunService:UnbindFromRenderStep(BIND)
-	end
 	RunService:BindToRenderStep(BIND, Enum.RenderPriority.Camera.Value + 1, function()
-		-- камеру держим каждый кадр (иначе стандартный контроллер камеры её перезаписывает)
-		camera.CameraType = Enum.CameraType.Scriptable
-		camera.CFrame = camCF
-		camera.FieldOfView = 46
 		frames += 1
 		local fz = player:GetAttribute("EH_ORBIT_FREEZE") -- отладка: стоп-кадр на кадре N (для снимков)
 		if fz and (os.clock() - t0) * FPS + 1 >= fz then
@@ -182,57 +257,107 @@ local function run(view)
 		end
 		local t = os.clock() - t0
 		local f = math.min(1 + t * FPS, F_END)
-		-- мяч: лёгкое вращение до контакта, после — вылет по направлению удара
-		local spinB = keyed({ { 1, 0 }, { F_CONTACT, 0.6 }, { F_END, 6 } }, f)
-		local fly = f > F_CONTACT and keyed({ { F_CONTACT, 0 }, { F_CONTACT + 2, 0.05 }, { F_END, 6.0 } }, f) or 0
-		local bpos = center + kick * fly
-		ball.CFrame = CFrame.new(bpos) * CFrame.Angles(spinB * 0.4, spinB, 0)
-		local emit = keyed(EMIT, f)
+		local ten = tension(f)
+		-- кадр анимации орбит: в hitstop всё стоит на кадре контакта
+		local fa = (f >= F_CONTACT and f < F_HIT_END) and F_CONTACT or f
+		local rel = math.max(0, f - F_HIT_END) -- кадров после hitstop
+
+		-- камера: лёгкий наезд с напряжением, короткая тряска в контакте
+		local shake = (f >= F_CONTACT and f < F_HIT_END + 3) and (1 - (f - F_CONTACT) / 7) or 0
+		local push = 0.12 * smooth((f - 30) / 44)
+		local cf = camBase * CFrame.new(0, 0, -push * (camPos - center).Magnitude)
+		if shake > 0 then
+			cf = cf * CFrame.new(math.sin(f * 37) * 0.05 * shake, math.cos(f * 29) * 0.05 * shake, 0)
+		end
+		camera.CameraType = Enum.CameraType.Scriptable
+		camera.CFrame = cf
+		camera.FieldOfView = 46 - 5 * smooth((f - 40) / 34)
+
+		-- мяч: до контакта едва вращается; после hitstop вылетает с шлейфом
+		local bfly = rel > 0 and (9 * easeOut(rel / 22, 2.2)) or 0
+		ball.CFrame = CFrame.new(center + kick * bfly) * CFrame.Angles(f * 0.01, f * 0.02 + rel * 0.5, 0)
+		trail.Enabled = rel > 0 and rel < 18
+		lightAnchor.CFrame = ball.CFrame
+		glow.Brightness = (f < F_HIT_END and 0.3 + 1.7 * ten or 2.0 * (1 - easeOut(rel / 10, 2)))
+		glow.Range = 3.2 + 1.8 * ten -- локально: мяч и лозы, без заливки окружения
+		glow.Color = VIOLET:Lerp(MAGENTA, clamp01((ten - 0.5) * 1.6))
+		hl.OutlineTransparency = 0.82 - 0.5 * clamp01(ten)
+		hl.OutlineColor = VIOLET:Lerp(MAGENTA, clamp01((ten - 0.6) * 2))
+		if f >= F_CONTACT and f < F_HIT_END then
+			hl.OutlineTransparency = 0.15 -- пик: контур на миг вспыхивает
+		end
+
 		for _, s in ipairs(segs) do
-			local rf = math.min(f, F_CONTACT)
-			local rigCF = scene * rigBase[s.rig] * CFrame.Angles(0, math.rad(keyed(SPIN[s.rig], rf)), 0)
-			local rs = keyed(RSCALE[s.rig], rf)
-			-- рост сегмента: 0 → 1.06 → 1
-			local g = keyed({ { s.f0, 0.001 }, { s.f0 + 4, 1.06 }, { s.f0 + 7, 1 } }, f)
-			local extra = CFrame.identity
-			if f > F_CONTACT then
+			local rigCF = scene * rigBase[s.rig] * CFrame.Angles(0, math.rad(spinDeg(s.rig, fa)), 0)
+			local rs = rigScale(s.rig, fa)
+			-- стягивание с наклоном: каждая дуга чуть «заваливается» к мячу
+			rigCF = rigCF * CFrame.Angles(math.rad(10) * easeIn((fa - PULL[s.rig][1]) / 18, 2), 0, 0)
+			local g = 0
+			if f < s.f0 then
+				g = 0.001
+			else
+				g = (f < s.f0 + 4) and (0.001 + 1.06 * smooth((f - s.f0) / 4)) or (1.06 - 0.06 * smooth((f - s.f0 - 4) / 3))
+			end
+			local vis = true
+			if rel > 0 then
+				-- выброс: дуги выстреливают по вектору полёта и рвутся (ускорение с места, вращение, сжатие в ноль)
 				local fl = s.fly
-				local u = (f - F_CONTACT) / fl.dur
+				local u = clamp01((rel - fl.delay) / fl.dur)
 				local radial = (rigCF:PointToWorldSpace(s.off * rs) - center).Unit
 				local wOff = kick * fl.k + radial * fl.r + Vector3.new(0, fl.up, 0)
-				local move = keyed({ { 0, 0 }, { 4 / fl.dur, 0.45 }, { 1, 1 } }, math.min(u, 1))
-				g = keyed({ { 0, 1 }, { 2 / fl.dur, 1.12 }, { 1 - 4 / fl.dur, 0.55 }, { 1, 0.001 } }, math.min(u, 1))
-				extra = CFrame.new(wOff * move) -- в мировых осях
-				rigCF = extra * rigCF * CFrame.Angles(fl.rot.X * move, fl.rot.Y * move, fl.rot.Z * move)
+				local move = easeOut(u, 2.6)
+				g = (u < 0.15) and (1 + 0.15 * (u / 0.15)) or (1.15 * (1 - easeIn((u - 0.15) / 0.85, 1.6)))
+				rigCF = CFrame.new(wOff * move) * rigCF * CFrame.Angles(fl.rot.X * move, fl.rot.Y * move, fl.rot.Z * move)
+				vis = u < 1
 			end
-			local sc = rs * g
+			local sc = rs * math.max(g, 0.001)
 			s.part.Size = s.size * sc
 			s.part.CFrame = rigCF * CFrame.new(s.off * sc) * MESHFIX
-			s.part.Transparency = (g < 0.01) and 1 or 0
+			s.part.Transparency = (g < 0.01 or not vis) and 1 or 0
+			local pu = (s.rig == "Main") and pulse(s.seg, fa) or 0.6 * pulse(s.seg, fa - 2)
 			if s.sa then
-				s.sa.EmissiveStrength = 0.4 + emit * 0.16 -- без «неонового» пересвета: тёмное ядро лозы должно читаться
+				-- тёмное ядро сохраняется (эмиссия только по маске жил); жилы ярче с напряжением и в импульсе
+				s.sa.EmissiveStrength = 1.0 + 3.0 * clamp01(ten) + 3.5 * pu
+			end
+			if s.kind == "rim" then
+				-- кромка ForceField: приглушена в спокойной фазе, разгорается в импульсе и к контакту
+				local k = clamp01(0.35 + 0.45 * ten + 0.5 * pu)
+				s.part.Color = Color3.new(0, 0, 0):Lerp(s.col, k)
 			end
 		end
-		for _, p in ipairs(petals) do
-			local pf = math.min(f, F_CONTACT)
-			local ang = p.a + (pf / 30) * 1.8 + (math.max(0, pf - 56) / 30) * 3
-			local rr = p.rad * (pf < 58 and 1 or (1 - 0.3 * (pf - 58) / 16))
-			local mainCF = scene * rigBase.Main
-			local pos = mainCF:PointToWorldSpace(P(math.cos(ang) * rr, math.sin(ang) * rr, p.z))
-			local s = f < p.fin and 0.001 or math.min(1, (f - p.fin) / 4)
-			if f > F_CONTACT then
-				local tt = (f - F_CONTACT) / 30
-				pos += (kick * p.vel + p.side) * (1 - math.exp(-tt * 3)) / 3 * 2.2 + Vector3.new(0, -0.9 * tt * tt, 0)
-				s = math.max(0.001, 1 - math.max(0, f - 88) / 8)
+
+		-- волна выброса: узкая, по вектору полёта, 8 кадров
+		if wave then
+			if rel > 0 and rel < 9 then
+				local u = rel / 9
+				local w = wave.part
+				w.Size = wave.size * (0.12 + 0.3 * easeOut(u, 2)) * Vector3.new(1, 1.4, 1)
+				w.CFrame = CFrame.lookAt(center + kick * (0.6 + 1.6 * u), center + kick * 3) * CFrame.Angles(-math.pi / 2, 0, 0)
+				w.Transparency = 0.35 + 0.65 * easeIn(u, 1.3)
+			else
+				wave.part.Transparency = 1
 			end
-			p.part.Size = petalSrc.Size * s
-			p.part.CFrame = CFrame.new(pos) * CFrame.Angles(f * 0.11 + p.a, f * 0.07, f * 0.13)
+		end
+
+		-- лепестки: идут за главной лозой (тот же поворот рига), появляются по очереди; в выбросе — по вектору полёта, порхая
+		local mainCF = scene * rigBase.Main * CFrame.Angles(0, math.rad(spinDeg("Main", fa) * 0.85), 0)
+		local mrs = rigScale("Main", fa)
+		for _, p in ipairs(petals) do
+			local pos = mainCF:PointToWorldSpace(P(math.cos(p.a) * p.rad * mrs, math.sin(p.a) * p.rad * mrs, p.z))
+			local s = f < p.fin and 0.001 or smooth((f - p.fin) / 5)
+			if rel > 0 then
+				local tt = rel / 30
+				pos += (kick * p.vel + p.side) * (1 - math.exp(-tt * 4)) / 4 * 3 + Vector3.new(math.sin(p.sway + tt * 9) * 0.15, -0.8 * tt * tt, 0)
+				s = math.max(0.001, 1 - easeIn((rel - 12) / 10, 1.5))
+			end
+			p.part.Size = p.size * math.max(s, 0.001)
+			p.part.CFrame = CFrame.new(pos) * CFrame.fromAxisAngle(p.axis, f / 30 * p.spin + p.a)
 			p.part.Transparency = s < 0.01 and 1 or 0
 		end
+
 		if t >= tEnd then
-			conn:Disconnect()
-			local fps = frames / t
-			player:SetAttribute("EH_OrbitLastFPS", math.floor(fps + 0.5))
+			RunService:UnbindFromRenderStep(BIND)
+			player:SetAttribute("EH_OrbitLastFPS", math.floor(frames / t + 0.5))
 			fx:Destroy()
 			if cc then
 				cc:Destroy()
@@ -262,7 +387,7 @@ local function makePanel()
 	local frame = Instance.new("Frame")
 	frame.AnchorPoint = Vector2.new(0, 1)
 	frame.Position = UDim2.new(0, 16, 1, -16)
-	frame.Size = UDim2.fromOffset(200, 132)
+	frame.Size = UDim2.fromOffset(200, 156)
 	frame.BackgroundColor3 = Color3.fromRGB(14, 12, 30)
 	frame.BackgroundTransparency = 0.15
 	frame.Parent = gui
@@ -271,6 +396,14 @@ local function makePanel()
 	list.Padding = UDim.new(0, 6)
 	list.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	list.VerticalAlignment = Enum.VerticalAlignment.Center
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.fromOffset(184, 16)
+	title.BackgroundTransparency = 1
+	title.TextColor3 = Color3.fromRGB(200, 170, 255)
+	title.Font = Enum.Font.Gotham
+	title.TextSize = 12
+	title.Text = "EH_BallOrbit — Art Iteration 2"
+	title.Parent = frame
 	local function btn(text, cb)
 		local b = Instance.new("TextButton")
 		b.Size = UDim2.fromOffset(184, 34)
@@ -326,7 +459,7 @@ player:GetAttributeChangedSignal("EH_ORBIT"):Connect(function()
 	local v = player:GetAttribute("EH_ORBIT")
 	if v then
 		player:SetAttribute("EH_ORBIT", nil)
-		dark = player:GetAttribute("EH_OrbitDark") == true
+		setDark(player:GetAttribute("EH_OrbitDark") == true)
 		safeRun(v)
 	end
 end)
