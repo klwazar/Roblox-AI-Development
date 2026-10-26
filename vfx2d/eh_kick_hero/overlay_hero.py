@@ -1,0 +1,25 @@
+"""Честное наложение HERO_F05 на настоящий стоп-кадр Roblox Play (3/4, кадр контакта 1.14 с, без VFX).
+Масштаб 1:1 игровых пикселей. + пара «раньше/теперь» в том же ракурсе."""
+import sys, os
+from PIL import Image, ImageDraw, ImageFont
+OUT = os.path.dirname(os.path.abspath(__file__))
+clean = Image.open(sys.argv[1]).convert("RGB")      # чистый кадр контакта (screen_capture Studio, 1730x619)
+before = Image.open(sys.argv[2]).convert("RGB")     # Art Pass 1 в том же ракурсе (кадр экрана)
+hero = Image.open(os.path.join(OUT, "EH_KickContact_HERO_F05.png"))
+ov = clean.copy()
+ov.paste(hero, (858 - 150, 350 - 290), hero)
+ov.save(os.path.join(OUT, "HERO_F05_overlay_roblox34_full.png"))
+crop = (600, 60, 1260, 520)
+c = ov.crop(crop)
+c.save(os.path.join(OUT, "HERO_F05_overlay_roblox34_crop.png"))
+F = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 22)
+b = before.resize((660, int(660 * before.height / before.width)))
+a = c.resize((660, int(660 * c.height / c.width)))
+h = max(a.height, b.height)
+pair = Image.new("RGB", (1320, h + 36), (10, 10, 20))
+pair.paste(b, (0, 36)); pair.paste(a, (660, 36))
+d = ImageDraw.Draw(pair)
+d.text((10, 6), "РАНЬШЕ: Art Pass 1 (Play, 3/4, контакт)", fill=(255, 255, 255), font=F)
+d.text((670, 6), "ТЕПЕРЬ: HERO_F05 на кадре Play (наложение)", fill=(255, 255, 255), font=F)
+pair.save(os.path.join(OUT, "HERO_F05_before_after_34.png"))
+print("ok")
