@@ -1,4 +1,4 @@
-"""EH_Contact3D_Prototype — сборка сцены и трёх 3D-модулей VFX удара (Blender 5.2, EEVEE).
+"""EH_Contact3D_Prototype — ITERATION 2 — сборка сцены и трёх 3D-модулей VFX удара (Blender 5.2, EEVEE).
 Запуск внутри EH_Contact3D_Prototype.blend: exec(open(r'...\\eh_contact3d_build.py').read()).
 Всё строится из мешей с фиксированной геометрией; анимация = transform/видимость (obj.color.a) по кадрам —
 то, что Roblox воспроизводит через MeshPart.CFrame/Size/Transparency из Luau. Никаких billboard-спрайтов."""
@@ -196,7 +196,7 @@ while f <= t1 + 1e-6:
     SAMPLES.append((f, knee, toe)); f += dt
 NSEG = 8
 per = math.ceil(len(SAMPLES) / NSEG)
-mat_sweep = fx_mat("EH_M_Sweep", "T_EH_SweepBrush", strength=4.0)
+mat_sweep = fx_mat("EH_M_Sweep", "T_EH_SweepBrush", strength=2.6)
 mat_ink = ink_mat("EH_M_SweepInk", "T_EH_Ink")
 sweep_objs = []
 for k in range(NSEG):
@@ -225,159 +225,189 @@ for k in range(NSEG):
         key_vis(o, keys)
         sweep_objs.append(o)
 
-# ================= МОДУЛЬ A: EH_ContactCore3D =================
+
+# ================= ЧАСЫ МОДУЛЯ A =================
+# Модуль A живёт на «часах удара» (идут во время hitstop, когда риг и мяч стоят) — ключи хранятся в свойстве
+# объекта eh_keys (JSON) и вычисляются рендер-скриптом. В Roblox это та же таблица кадров в Luau.
+import json
+def reg(o, kind, keys):
+    d = json.loads(o.get("eh_keys", "{}")); d[kind] = keys; o["eh_keys"] = json.dumps(d)
+
+def rim_mat(name, rim, strength=3.0, power=2.4, body=INK):
+    """Тёмное тело + светящаяся кромка по силуэту (facing): объём и чёткий силуэт без белого пересвета."""
+    m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    m.use_nodes = True; nt = m.node_tree; nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    lw = nt.nodes.new("ShaderNodeLayerWeight"); lw.inputs["Blend"].default_value = 0.35
+    pw = nt.nodes.new("ShaderNodeMath"); pw.operation = "POWER"; pw.inputs[1].default_value = power   # >1 — кромка уже, тело темнее
+    nt.links.new(lw.outputs["Facing"], pw.inputs[0])
+    mx = nt.nodes.new("ShaderNodeMixRGB"); mx.inputs[1].default_value = (*body, 1); mx.inputs[2].default_value = (*rim, 1)
+    nt.links.new(pw.outputs[0], mx.inputs[0])
+    oi = nt.nodes.new("ShaderNodeObjectInfo")
+    tint = nt.nodes.new("ShaderNodeMixRGB"); tint.blend_type = "MULTIPLY"; tint.inputs[0].default_value = 1.0
+    nt.links.new(mx.outputs[0], tint.inputs[1]); nt.links.new(oi.outputs["Color"], tint.inputs[2])
+    em = nt.nodes.new("ShaderNodeEmission"); em.inputs["Strength"].default_value = strength
+    nt.links.new(tint.outputs[0], em.inputs["Color"])
+    tr = nt.nodes.new("ShaderNodeBsdfTransparent"); mix = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(oi.outputs["Alpha"], mix.inputs[0]); nt.links.new(tr.outputs[0], mix.inputs[1]); nt.links.new(em.outputs[0], mix.inputs[2])
+    nt.links.new(mix.outputs[0], out.inputs["Surface"])
+    try: m.surface_render_method = "BLENDED"
+    except Exception: m.blend_method = "BLEND"
+    m.use_backface_culling = False
+    return m
+
+# ================= МОДУЛЬ A: EH_ContactCore3D (iteration 2) =================
+# Направленный РАЗРЫВ: корона толстых граненых клинков-разломов, раскрытая вперёд по вылету (конус ~40°),
+# тёмное тело + magenta/violet кромка (объём, силуэт); тёмная рваная масса в точке касания; рваная воронка-
+# ударная волна вокруг мяча по оси вылета; трещины на мяче. Белого нет.
 CA = coll("EH_FX_A_ContactCore3D")
 fwd = FLIGHT; side = fwd.cross(Vector((0, 0, 1))).normalized(); upv = side.cross(fwd).normalized()
-mat_rib = fx_mat("EH_M_Rib", None, MAGENTA, strength=6.0)
-mat_rib2 = fx_mat("EH_M_Rib2", None, VIOLET, strength=6.0)
-mat_hot = fx_mat("EH_M_Hot", None, HOT, strength=8.0)
-mat_coreink = ink_mat("EH_M_CoreInk")
+M_SHARD_M = rim_mat("EH_M2_ShardMag", MAGENTA, 3.2); M_SHARD_V = rim_mat("EH_M2_ShardVio", VIOLET, 3.4)
+M_CORE = rim_mat("EH_M2_Core", (0.6, 0.1, 0.55), 2.0, power=3.0)
+nrm_c = (P_CONTACT - BC).normalized()
 
-def spike_mesh(name, origin, direction, length, r0, bend, sides=5, rings=9, mat=None, col=None):
-    """Тонкий 3D-шип (сужается в остриё), изогнут; origin — точка роста (в локальном (0,0,0))."""
+def shard_mesh(name, origin, direction, length, width, thick, bend, col, mat):
+    """Гранёный клинок-разлом: ромбическое сечение (ширина ≠ толщина), острие, лёгкий изгиб, зазубрина."""
     direction = direction.normalized()
-    a = direction.cross(Vector((0.31, 0.77, 0.55))).normalized(); b = direction.cross(a).normalized()
+    a = direction.cross(upv if abs(direction.dot(upv)) < 0.9 else side).normalized(); b = direction.cross(a).normalized()
     verts, faces = [], []
+    rings = 8
+    notch = R.randint(2, 5)
     for i in range(rings):
         t = i / (rings - 1)
         c = direction * length * t + bend * (t * t)
-        r = r0 * (1 - t) ** 1.3 * (1.0 if i else 0.6)
-        for s in range(sides):
-            an = 2 * math.pi * s / sides
-            verts.append(c + (a * math.cos(an) + b * math.sin(an)) * r)
+        k = (1 - t) ** 1.1 * (1.0 if i else 0.55) * (0.6 if i == notch else 1.0)
+        verts += [c + a * width * k, c + b * thick * k, c - a * width * k * 0.8, c - b * thick * k]
     for i in range(rings - 1):
-        for s in range(sides):
-            p0 = i * sides + s; p1 = i * sides + (s + 1) % sides
-            faces.append((p0, p1, p1 + sides, p0 + sides))
+        for s in range(4):
+            p0 = i * 4 + s; p1 = i * 4 + (s + 1) % 4
+            faces.append((p0, p1, p1 + 4, p0 + 4))
     o = mesh_obj(name, verts, faces, None, col, mat); o.location = origin
     return o
 
-# 1) направленный всплеск: тонкие рёбра-разломы веером ВПЕРЁД (по вылету) и в стороны, не назад к стопе
-ribs = []
-for i in range(16):
-    az = R.uniform(-1.4, 1.4); el = R.uniform(-0.25, 0.85)
-    d = (fwd * math.cos(az) * math.cos(el) + side * math.sin(az) * math.cos(el) + upv * math.sin(el)).normalized()
-    if d.dot(fwd) < 0.05: d = (d + fwd * 0.6).normalized()
-    L = R.uniform(0.7, 1.9) * (1.3 if abs(az) < 0.5 else 1.0)
-    bend = (side * R.uniform(-0.25, 0.25) + upv * R.uniform(-0.1, 0.2)) * L
-    o = spike_mesh(f"EH_Rib_{i}", P_CONTACT + d * 0.03, d, L, R.uniform(0.028, 0.05), bend, mat=(mat_rib if i % 2 else mat_rib2), col=CA)
-    dl = R.uniform(0, 0.6)
-    key_scale(o, [(F_CONTACT - 0.01 + dl, 0.001), (F_CONTACT + 0.6 + dl, 1.15), (F_CONTACT + 1.5 + dl, 1.0), (F_CONTACT + 3.2 + dl, (0.25, 1.3, 0.25))])
-    key_vis(o, [(F_CONTACT - 0.02, 0.0, None), (F_CONTACT + dl, 1.0, HOT), (F_CONTACT + 1.2 + dl, 1.0, (1, 1, 1)), (F_CONTACT + 3.4 + dl, 0.0, None)])
-    ribs.append(o)
-# 2) маленькое тёмное ядро (неровное) прямо в точке касания, на поверхности мяча — не закрывает носок
-bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=1.0, location=P_CONTACT + (P_CONTACT - BC).normalized() * 0.02)
-core = bpy.context.active_object; core.name = "EH_DarkCore"
-for v in core.data.vertices: v.co *= R.uniform(0.6, 1.25)
-for c in core.users_collection: c.objects.unlink(core)
-CA.objects.link(core); core.data.materials.append(mat_coreink)
-core.scale = (0.001,) * 3
-key_scale(core, [(F_CONTACT - 0.01, 0.001), (F_CONTACT + 0.3, 0.16), (F_CONTACT + 1.2, 0.12), (F_CONTACT + 2.2, 0.001)])
-key_vis(core, [(F_CONTACT - 0.02, 0.0, None), (F_CONTACT, 1.0, None), (F_CONTACT + 2.2, 0.0, None)])
-# горячая искра (белый — только на пике, крошечная)
-bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=1.0, location=P_CONTACT + (P_CONTACT - BC).normalized() * 0.05)
-hot = bpy.context.active_object; hot.name = "EH_HotSpark"
-for c in hot.users_collection: c.objects.unlink(hot)
-CA.objects.link(hot); hot.data.materials.append(mat_hot)
-key_scale(hot, [(F_CONTACT - 0.01, 0.001), (F_CONTACT + 0.2, (0.13, 0.05, 0.13)), (F_CONTACT + 0.9, (0.07, 0.02, 0.07)), (F_CONTACT + 1.6, 0.001)])
-key_vis(hot, [(F_CONTACT - 0.02, 0.0, None), (F_CONTACT, 1.0, None), (F_CONTACT + 1.6, 0.0, None)])
-# 3) трещины энергии по поверхности мяча (привязаны к мячу — летят и крутятся вместе с ним)
-CR = []
-mat_crack = fx_mat("EH_M_Crack", None, MAGENTA, strength=7.0)
-setf(F_CONTACT)
-bm_inv = ball.matrix_world.inverted()
-for i in range(7):
-    pts = []
-    pdir = (P_CONTACT - BC).normalized()
-    tang = (fwd * R.uniform(0.3, 1) + side * R.uniform(-1, 1) + upv * R.uniform(-0.6, 1)).normalized()
-    tang = (tang - pdir * tang.dot(pdir)).normalized()
-    cur = pdir.copy()
-    for s in range(9):
-        pts.append(cur.copy())
-        tang = (tang + Vector((R.uniform(-.5, .5), R.uniform(-.5, .5), R.uniform(-.5, .5)))).normalized()
-        tang = (tang - cur * tang.dot(cur)).normalized()
-        cur = (cur + tang * R.uniform(0.09, 0.16)).normalized()
-    verts, faces = [], []
-    for j, p in enumerate(pts):
-        nrm = p
-        t = j / (len(pts) - 1)
-        nxt = pts[min(j + 1, len(pts) - 1)] - pts[max(j - 1, 0)]
-        wv = nrm.cross(nxt).normalized() * 0.022 * (1 - t) ** 0.8
-        wp = BC + p * (BALL_R * 1.012)
-        verts += [wp + wv, wp - wv]
-        if j: a = 2 * (j - 1); faces.append((a, a + 1, a + 3, a + 2))
-    o = mesh_obj(f"EH_Crack_{i}", [bm_inv @ v for v in verts], faces, None, CA, mat_crack)
-    o.parent = ball
-    dl = i * 0.12
-    key_vis(o, [(F_CONTACT - 0.02, 0.0, None), (F_CONTACT + dl, 1.0, HOT), (F_CONTACT + 1.0 + dl, 1.0, (1, 1, 1)), (F_CONTACT + 4.5, 0.0, None)])
-    CR.append(o)
+SHARDS = []
+for i in range(10):
+    ring = i / 10 * 2 * math.pi + R.uniform(-0.2, 0.2)
+    cone = R.uniform(0.45, 1.15)            # угол раскрытия от оси вылета
+    d = (fwd * math.cos(cone) + (side * math.cos(ring) + upv * math.sin(ring) * 0.8) * math.sin(cone)).normalized()
+    if d.dot(-nrm_c) > 0.55: d = (d + fwd * 0.8).normalized()     # не внутрь мяча
+    L = R.uniform(1.6, 3.0) * (1.2 if cone < 0.7 else 1.0)
+    o = shard_mesh(f"EH_Shard_{i}", P_CONTACT + d * 0.05, d, L, R.uniform(0.2, 0.32), R.uniform(0.07, 0.1),
+                   (side * R.uniform(-0.3, 0.3) + upv * R.uniform(-0.15, 0.25)) * L, CA, M_SHARD_M if i % 2 else M_SHARD_V)
+    dl = R.uniform(0.0, 0.5)
+    # часы A: 0 = касание. Рост за ~1 кадр, держится в hitstop, затем «рвётся» (вытягивается, тоньшает) и гаснет
+    reg(o, "scale", [[dl - 0.01, [0.001] * 3], [dl + 0.9, [1.0] * 3], [2.4, [1.05] * 3], [4.6, [0.15, 0.15, 1.6]]])
+    reg(o, "vis", [[-0.02, 0.0], [dl, 1.0], [2.6, 0.95], [4.8, 0.0]])
+    SHARDS.append(o)
 
-# ================= МОДУЛЬ C: EH_BallRelease3D =================
-CC = coll("EH_FX_C_BallRelease3D")
-# 1) рваный конус-ударная волна: рождается, когда мяч УЖЕ отделился (F_CONTACT+1), ось = вектор вылета, раскрыт назад
-mat_shock = fx_mat("EH_M_Shock", "T_EH_ShockTorn", strength=4.0)
-setf(F_CONTACT + 1.0)
-REL = ball.matrix_world.translation.copy()
-seg = 36
-verts, faces, uvs = [], [], []
-for ring, (rad, back) in enumerate(((0.5, 0.0), (1.05, -1.3))):
+# тёмная рваная масса (не круг): вытянута по вылету, шипастая
+bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=1.0, location=P_CONTACT + nrm_c * 0.04)
+core = bpy.context.active_object; core.name = "EH_RuptureCore"
+for v in core.data.vertices:
+    v.co *= R.uniform(0.55, 1.0) if R.random() < 0.7 else R.uniform(1.4, 1.9)
+for c_ in core.users_collection: c_.objects.unlink(core)
+CA.objects.link(core); core.data.materials.append(M_CORE)
+core.rotation_mode = "QUATERNION"; core.rotation_quaternion = fwd.to_track_quat("Z", "Y")
+reg(core, "scale", [[-0.01, [0.001] * 3], [0.5, [0.26, 0.26, 0.42]], [2.2, [0.22, 0.22, 0.5]], [3.4, [0.001] * 3]])
+reg(core, "vis", [[-0.02, 0.0], [0.0, 1.0], [3.2, 0.0]])
+
+# рваная воронка-ударная волна: от точки касания вокруг мяча, раскрыта по вылету
+mat_shock = fx_mat("EH_M2_Shock", "T_EH_ShockTorn", strength=3.0)
+seg = 40; verts, faces, uvs = [], [], []
+for rg, (rad, ahead) in enumerate(((0.35, 0.0), (1.25, 1.6))):
     for s in range(seg + 1):
         an = 2 * math.pi * s / seg
-        verts.append(side * math.cos(an) * rad + upv * math.sin(an) * rad + fwd * back)
-        uvs.append((s / seg, ring * 1.0))
-for s in range(seg):
-    faces.append((s, s + 1, seg + 1 + s + 1, seg + 1 + s))
-shock = mesh_obj("EH_ShockCone", verts, faces, uvs, CC, mat_shock)
-shock.location = REL - fwd * 0.2
-key_scale(shock, [(F_CONTACT + 0.9, 0.3), (F_CONTACT + 2.0, 1.0), (F_CONTACT + 5.0, (1.6, 1.6, 1.6))])
-key_vis(shock, [(F_CONTACT + 0.9, 0.0, None), (F_CONTACT + 1.3, 1.0, None), (F_CONTACT + 3.0, 0.7, None), (F_CONTACT + 5.0, 0.0, None)])
-# 2) винтовой хлыст за мячом: 2 ленты по реальной траектории мяча, вращаются вокруг неё, короткая жизнь
-mat_whip = fx_mat("EH_M_Whip", "T_EH_SweepBrush", strength=4.0)
+        verts.append(side * math.cos(an) * rad + upv * math.sin(an) * rad * 0.85 + fwd * ahead)
+        uvs.append((s / seg, float(rg)))
+for s in range(seg): faces.append((s, s + 1, seg + 2 + s, seg + 1 + s))
+funnel = mesh_obj("EH_ShockFunnel", verts, faces, uvs, CA, mat_shock); funnel.location = P_CONTACT
+reg(funnel, "scale", [[0.3, [0.2] * 3], [1.4, [0.8] * 3], [2.4, [1.0] * 3], [4.6, [1.5] * 3]])
+reg(funnel, "vis", [[0.3, 0.0], [0.8, 1.0], [2.6, 0.8], [4.6, 0.0]])
+
+# трещины на мяче (привязаны к мячу)
+mat_crack = fx_mat("EH_M2_Crack", None, MAGENTA, strength=3.5)
+setf(F_CONTACT); bm_inv = ball.matrix_world.inverted()
+for i in range(7):
+    pts = []; tang = (fwd * R.uniform(0.3, 1) + side * R.uniform(-1, 1) + upv * R.uniform(-0.6, 1)).normalized()
+    tang = (tang - nrm_c * tang.dot(nrm_c)).normalized(); cur = nrm_c.copy()
+    for s_ in range(9):
+        pts.append(cur.copy())
+        tang = (tang + Vector((R.uniform(-.5, .5), R.uniform(-.5, .5), R.uniform(-.5, .5)))).normalized()
+        tang = (tang - cur * tang.dot(cur)).normalized(); cur = (cur + tang * R.uniform(0.09, 0.16)).normalized()
+    verts, faces = [], []
+    for j, p in enumerate(pts):
+        t = j / (len(pts) - 1); nxt = pts[min(j + 1, len(pts) - 1)] - pts[max(j - 1, 0)]
+        wv = p.cross(nxt).normalized() * 0.026 * (1 - t) ** 0.8; wp = BC + p * (BALL_R * 1.012)
+        verts += [wp + wv, wp - wv]
+        if j: a_ = 2 * (j - 1); faces.append((a_, a_ + 1, a_ + 3, a_ + 2))
+    o = mesh_obj(f"EH_Crack_{i}", [bm_inv @ v for v in verts], faces, None, CA, mat_crack); o.parent = ball
+    reg(o, "vis", [[-0.02, 0.0], [0.15 * i, 1.0], [3.0, 1.0], [6.0, 0.0]])
+
+# ================= МОДУЛЬ C: EH_BallRelease3D (iteration 2) — терновый хлыст =================
+# Толстая терновая лоза тянется ЗА мячом по его реальной траектории: волна нарастает к хвосту, шипы назад,
+# тёмное тело + magenta-кромка. Сегменты по 1 кадру исходника; каждый живёт ~3 кадра и истончается.
+CC = coll("EH_FX_C_BallRelease3D")
+M_VINE = rim_mat("EH_M2_Vine", MAGENTA, 3.2, power=2.6)
+M_THORN = rim_mat("EH_M2_Thorn", VIOLET, 3.2)
 PATH = []
-f = F_CONTACT + 1.0
-while f <= F_CONTACT + 9.0:
+f = F_CONTACT + 0.2
+while f <= F_CONTACT + 14.0:
     setf(f); PATH.append((f, ball.matrix_world.translation.copy())); f += 0.25
-for h in range(2):
-    for k in range(0, len(PATH) - 4, 4):
-        segp = PATH[k:k + 5]
-        verts, faces, uvs = [], [], []
-        for j, (f, p) in enumerate(segp):
-            tt = (f - F_CONTACT)
-            ang = tt * 2.2 + h * math.pi
-            rad = 0.55 * math.exp(-tt * 0.08)
-            off = side * math.cos(ang) * rad + upv * math.sin(ang) * rad
-            w = 0.14 * (1.0 - 0.06 * tt)
-            radial = off.normalized()
-            c = p + off - fwd * 0.4
-            verts += [c - radial * w, c + radial * w]
-            u = (k + j) / (len(PATH) - 1)
-            uvs += [(1 - u, 0.0), (1 - u, 1.0)]
-            if j: a = 2 * (j - 1); faces.append((a, a + 1, a + 3, a + 2))
-        o = mesh_obj(f"EH_Whip_{h}_{k // 4}", verts, faces, uvs, CC, mat_whip)
-        fs = segp[0][0]
-        key_vis(o, [(fs - 0.3, 0.0, None), (fs + 0.2, 1.0, None), (fs + 2.2, 0.5, None), (fs + 3.2, 0.0, None)])
-# 3) несколько лепестков — второстепенно
+def vine_point(i):
+    f, p = PATH[i]
+    tt = f - F_CONTACT
+    amp = 0.12 + 0.05 * tt
+    return p - fwd * 0.55 + side * math.sin(tt * 1.7) * amp + upv * math.cos(tt * 1.1) * amp * 0.6, f
+SEGN = 4
+for k in range(0, len(PATH) - SEGN, SEGN):
+    verts, faces = [], []
+    pts = [vine_point(i)[0] for i in range(k, k + SEGN + 1)]
+    sides_n = 6
+    for j, p in enumerate(pts):
+        tdir = (pts[min(j + 1, len(pts) - 1)] - pts[max(j - 1, 0)]).normalized()
+        a = tdir.cross(upv).normalized(); b = tdir.cross(a).normalized()
+        r = 0.11
+        for s_ in range(sides_n):
+            an = 2 * math.pi * s_ / sides_n
+            verts.append(p + (a * math.cos(an) + b * math.sin(an)) * r)
+    for j in range(len(pts) - 1):
+        for s_ in range(sides_n):
+            p0 = j * sides_n + s_; p1 = j * sides_n + (s_ + 1) % sides_n
+            faces.append((p0, p1, p1 + sides_n, p0 + sides_n))
+    vo = mesh_obj(f"EH_Vine_{k // SEGN}", verts, faces, None, CC, M_VINE)
+    fs = PATH[k][0]
+    vo.location = (0, 0, 0)
+    key_vis(vo, [(fs - 0.3, 0.0, None), (fs + 0.15, 1.0, None), (fs + 2.0, 0.85, None), (fs + 3.2, 0.0, None)])
+    # шипы: 2 на сегмент, загнуты назад (против полёта)
+    for t_ in range(2):
+        j = 1 + t_ * 2; p = pts[j]
+        tdir = (pts[j + 1] - pts[j - 1]).normalized()
+        out_ = (side * R.uniform(-1, 1) + upv * R.uniform(-0.4, 1)).normalized()
+        d = (out_ - tdir * 0.9).normalized()
+        th = shard_mesh(f"EH_VineThorn_{k // SEGN}_{t_}", p, d, R.uniform(0.35, 0.6), 0.07, 0.04, -tdir * 0.05, CC, M_THORN)
+        key_vis(th, [(fs - 0.3, 0.0, None), (fs + 0.3, 1.0, None), (fs + 1.8, 0.8, None), (fs + 3.0, 0.0, None)])
+# лепестки — крупнее, светлее
 mat_petal = bpy.data.materials.get("EH_M_Petal") or bpy.data.materials.new("EH_M_Petal")
 mat_petal.use_nodes = True
 pb = mat_petal.node_tree.nodes.get("Principled BSDF"); pb.inputs["Base Color"].default_value = (1.0, 0.35, 0.65, 1)
-pb.inputs["Emission Color"].default_value = (1.0, 0.25, 0.6, 1); pb.inputs["Emission Strength"].default_value = 0.8
-for i in range(6):
+pb.inputs["Emission Color"].default_value = (1.0, 0.25, 0.6, 1); pb.inputs["Emission Strength"].default_value = 1.5
+for i in range(7):
     verts = []
-    for s in range(10):
-        t = s / 9 * math.pi
-        verts.append(Vector((math.sin(t) * 0.07 * (1 - 0.3 * math.cos(t)), -math.cos(t) * 0.11, 0.01 * math.sin(t * 2))))
-    o = mesh_obj(f"EH_Petal_{i}", [Vector((0, 0, 0))] + verts, [(0, s + 1, s + 2) for s in range(8)], None, CC, mat_petal)
-    v = fwd * R.uniform(2.5, 5) + side * R.uniform(-1.6, 1.6) + upv * R.uniform(0.3, 1.8)
+    for s_ in range(10):
+        t = s_ / 9 * math.pi
+        verts.append(Vector((math.sin(t) * 0.11 * (1 - 0.3 * math.cos(t)), -math.cos(t) * 0.17, 0.015 * math.sin(t * 2))))
+    o = mesh_obj(f"EH_Petal_{i}", [Vector((0, 0, 0))] + verts, [(0, s_ + 1, s_ + 2) for s_ in range(8)], None, CC, mat_petal)
+    v = fwd * R.uniform(2.5, 5) + side * R.uniform(-1.8, 1.8) + upv * R.uniform(0.3, 2.0)
     o.rotation_mode = "XYZ"
-    for f in range(int(F_CONTACT) + 1, int(F_CONTACT) + 24, 2):
+    for f in range(int(F_CONTACT) + 1, int(F_CONTACT) + 30, 2):
         tt = (f - F_CONTACT - 1) / 30
         o.location = P_CONTACT + v * (1 - math.exp(-tt * 3)) / 3 + Vector((0, 0, -0.6 * tt * tt))
         o.rotation_euler = (tt * R.uniform(8, 14), tt * R.uniform(6, 12), tt * 5)
         o.keyframe_insert("location", frame=f); o.keyframe_insert("rotation_euler", frame=f)
     o.scale = (0.001,) * 3; o.keyframe_insert("scale", frame=int(F_CONTACT))
-    o.scale = (1.4,) * 3; o.keyframe_insert("scale", frame=int(F_CONTACT) + 2)
-    o.keyframe_insert("scale", frame=int(F_CONTACT) + 16)
-    o.scale = (0.001,) * 3; o.keyframe_insert("scale", frame=int(F_CONTACT) + 24)
+    o.scale = (1.0,) * 3; o.keyframe_insert("scale", frame=int(F_CONTACT) + 2); o.keyframe_insert("scale", frame=int(F_CONTACT) + 22)
+    o.scale = (0.001,) * 3; o.keyframe_insert("scale", frame=int(F_CONTACT) + 30)
+sc["EH_F_CONTACT"] = F_CONTACT
 
 # ---------------- рендер: EEVEE + bloom (Glare в композиторе) ----------------
 sc.render.engine = "BLENDER_EEVEE"
@@ -392,7 +422,7 @@ try:
         gl.glare_type = "BLOOM"
     except Exception:
         pass
-    for k, v in (("Threshold", 0.9), ("Size", 0.6), ("Strength", 0.7)):
+    for k, v in (("Threshold", 1.0), ("Size", 0.6), ("Strength", 0.55)):
         if k in gl.inputs: gl.inputs[k].default_value = v
     go = ng.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor") if not ng.interface.items_tree else None
     out = ng.nodes.new("NodeGroupOutput")
@@ -402,4 +432,4 @@ try:
 except Exception as e:
     print("compositor skipped:", e)
 bpy.ops.wm.save_mainfile()
-print("BUILD OK", "contact", F_CONTACT, "sweep segs", len(sweep_objs), "ribs", len(ribs), "cracks", len(CR))
+print("BUILD OK it2", F_CONTACT, len(sweep_objs), len(SHARDS))
