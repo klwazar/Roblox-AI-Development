@@ -6,7 +6,7 @@
 -- НЕ трогает AbilityTest / v23 / BXAnims / BXAnimsV24 / V24CineTest / EH_BallOrbitTest / EH_SpatialVFX_Test / ауры.
 -- Запуск в Play: клавиша H или кнопка «Ульта EH: анимация» справа вверху.
 -- Атрибуты игрока: EH_UANIM = "auto"|"side"|"front"|"34" (камера); EH_UANIM_FREEZE = t (стоп-кадр на секунде t
---   клипа); EH_UANIM_SPEED = 0.05..1; EH_UANIM_STOP = true. EH_UANIM_RING = false — без кольца Kaiser.
+--   клипа); EH_UANIM_SPEED = 0.05..1; EH_UANIM_STOP = true. EH_UANIM_RING = false — без кольца Kaiser; EH_UANIM_VFX = false — без кольца и шлейфа.
 --   Наружу: EH_UANIM_FPS, EH_UANIM_LEN, EH_UANIM_CONTACT (время маркера).
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -52,49 +52,59 @@ local POSES = {
 		RightUpperArm = J(-50, 0, 38), RightLowerArm = J(46), RightHand = J(0, 0, 14),
 		LeftUpperArm = J(-50, 0, -38), LeftLowerArm = J(46), LeftHand = J(0, 0, -14),
 	},
-	-- 2. Замах: опорная левая вперёд, правая отведена далеко назад, корпус раскрыт
+	-- 2. Замах: вес переходит на опорную левую (таз смещён влево и наклонён над ней), таз и корпус
+	--    скручены назад-вправо, правая нога отведена далеко назад. Взгляд остаётся на мяче.
 	windup = {
-		LowerTorso = J(6, 10, 0, 0, -0.25, 0.25),
-		UpperTorso = J(4, 12, 0), Head = J(-10, -16, 0),
+		LowerTorso = J(4, 26, 6, -0.22, -0.34, 0.2),
+		UpperTorso = J(6, 18, 3), Head = J(-10, -38, 0),
 		RightUpperLeg = J(-75, 0, 8), RightLowerLeg = J(-85), RightFoot = J(-28),
-		LeftUpperLeg = J(30, -10, -4), LeftLowerLeg = J(-28), LeftFoot = J(4),
+		LeftUpperLeg = J(30, -24, -4), LeftLowerLeg = J(-40), LeftFoot = J(16),
 		RightUpperArm = J(30, 0, -22), RightLowerArm = J(55),
-		LeftUpperArm = J(70, 0, -45), LeftLowerArm = J(15),
+		LeftUpperArm = J(60, 0, -68), LeftLowerArm = J(15),
 	},
-	windupPeak = { -- пик сжатия перед ударом (anticipation)
-		LowerTorso = J(10, 13, 0, 0, -0.3, 0.32),
-		UpperTorso = J(8, 15, 0), Head = J(-12, -20, 0),
+	windupPeak = { -- пик сжатия: максимальная скрутка, весь вес на левой, колено опорной согнуто
+		LowerTorso = J(6, 34, 8, -0.28, -0.4, 0.26),
+		UpperTorso = J(8, 24, 4), Head = J(-12, -48, 0),
 		RightUpperLeg = J(-88, 0, 10), RightLowerLeg = J(-95), RightFoot = J(-32),
-		LeftUpperLeg = J(32, -12, -4), LeftLowerLeg = J(-32), LeftFoot = J(5),
+		LeftUpperLeg = J(34, -30, -4), LeftLowerLeg = J(-46), LeftFoot = J(18),
 		RightUpperArm = J(38, 0, -26), RightLowerArm = J(65),
-		LeftUpperArm = J(78, 0, -52), LeftLowerArm = J(12),
+		LeftUpperArm = J(66, 0, -82), LeftLowerArm = J(12),
 	},
-	-- 3. Контакт: нога прошла вперёд, носок вытянут, корпус проворачивается через удар
+	-- 3. Контакт: таз развернулся вперёд-влево через удар, корпус над мячом, носок вытянут
 	contact = {
-		LowerTorso = J(-4, -6, 0, 0, -0.3, -0.1),
-		UpperTorso = J(-14, -10, 0), Head = J(4, 10, 0),
-		RightUpperLeg = J(52, 0, 4), RightLowerLeg = J(-14), RightFoot = J(18),
-		LeftUpperLeg = J(6, 8, -4), LeftLowerLeg = J(-22), LeftFoot = J(10),
-		RightUpperArm = J(-40, 0, 25), RightLowerArm = J(30),
-		LeftUpperArm = J(30, 0, -50), LeftLowerArm = J(15),
+		LowerTorso = J(-2, -12, 2, -0.14, -0.3, -0.12),
+		UpperTorso = J(-14, -16, 0), Head = J(-12, 22, 0),
+		RightUpperLeg = J(50, 0, 4), RightLowerLeg = J(-10), RightFoot = J(-45),
+		LeftUpperLeg = J(12, -10, -4), LeftLowerLeg = J(-32), LeftFoot = J(14),
+		RightUpperArm = J(-35, 0, 30), RightLowerArm = J(30),
+		LeftUpperArm = J(-25, 0, -70), LeftLowerArm = J(15),
 	},
-	-- 4. Проводка: нога высоко, корпус откинут, руки разлетаются
+	-- 4. Проводка: короткий хлёст ноги вверх через мяч, корпус откидывается, опорная на носке
 	follow = {
-		LowerTorso = J(-14, -10, 0, 0, -0.05, -0.35),
-		UpperTorso = J(16, -14, 0), Head = J(-6, 12, 0),
-		RightUpperLeg = J(108, 0, 2), RightLowerLeg = J(-6), RightFoot = J(20),
-		LeftUpperLeg = J(-8, 10, -4), LeftLowerLeg = J(-12), LeftFoot = J(18),
-		RightUpperArm = J(-35, 0, 32), RightLowerArm = J(20),
-		LeftUpperArm = J(45, 0, -48), LeftLowerArm = J(12),
+		LowerTorso = J(-16, -24, 0, -0.06, -0.08, -0.35),
+		UpperTorso = J(18, -20, 0), Head = J(4, 24, 0),
+		RightUpperLeg = J(112, 0, 2), RightLowerLeg = J(-4), RightFoot = J(-40),
+		LeftUpperLeg = J(-10, 10, -4), LeftLowerLeg = J(-14), LeftFoot = J(24),
+		RightUpperArm = J(18, 0, 68), RightLowerArm = J(14),
+		LeftUpperArm = J(-40, 0, -92), LeftLowerArm = J(10),
 	},
-	-- 5. Поза героя: нога приземлилась вперёд, взгляд вслед мячу
+	-- 4b. Приземление ноги после проводки
+	landing = {
+		LowerTorso = J(-8, -16, 0, 0, -0.4, -0.5),
+		UpperTorso = J(-10, -12, 0), Head = J(8, 18, 0),
+		RightUpperLeg = J(58, 0, 4), RightLowerLeg = J(-48), RightFoot = J(4),
+		LeftUpperLeg = J(-24, 8, -4), LeftLowerLeg = J(-24), LeftFoot = J(26),
+		RightUpperArm = J(-20, 0, 45), RightLowerArm = J(20),
+		LeftUpperArm = J(30, 0, -60), LeftLowerArm = J(12),
+	},
+	-- 5. Поза героя: низкий выпад вперёд, левая рука вслед мячу, правая отведена назад, взгляд за мячом
 	hero = {
-		LowerTorso = J(-4, -6, 0, 0, -0.45, -0.5),
-		UpperTorso = J(-4, -6, 0), Head = J(6, 6, 0),
-		RightUpperLeg = J(46, 0, 4), RightLowerLeg = J(-38), RightFoot = J(-4),
-		LeftUpperLeg = J(-22, 8, -4), LeftLowerLeg = J(-30), LeftFoot = J(24),
-		RightUpperArm = J(-12, 0, 28), RightLowerArm = J(22),
-		LeftUpperArm = J(-12, 0, -30), LeftLowerArm = J(22),
+		LowerTorso = J(-6, -18, 0, 0, -0.72, -0.62),
+		UpperTorso = J(-14, -14, 0), Head = J(16, 20, 0),
+		RightUpperLeg = J(72, 0, 4), RightLowerLeg = J(-78), RightFoot = J(6),
+		LeftUpperLeg = J(-38, 8, -6), LeftLowerLeg = J(-24), LeftFoot = J(30),
+		RightUpperArm = J(-55, 0, 35), RightLowerArm = J(25),
+		LeftUpperArm = J(88, 0, -12), LeftLowerArm = J(5),
 	},
 	settle = {
 		LowerTorso = J(0, -4, 0, 0, -0.18, -0.2),
@@ -115,8 +125,9 @@ local KEYS = {
 	{ t = 1.32, pose = "windup", s = E.Cubic, d = D.InOut, marker = "WindUp" },
 	{ t = 1.50, pose = "windupPeak", s = E.Cubic, d = D.Out },
 	{ t = 1.60, pose = "contact", s = E.Cubic, d = D.In, marker = "Contact" },
-	{ t = 1.80, pose = "follow", s = E.Cubic, d = D.Out },
-	{ t = 2.45, pose = "hero", s = E.Cubic, d = D.InOut },
+	{ t = 1.72, pose = "follow", s = E.Cubic, d = D.Out },
+	{ t = 1.98, pose = "landing", s = E.Cubic, d = D.InOut },
+	{ t = 2.45, pose = "hero", s = E.Cubic, d = D.Out },
 	{ t = 3.20, pose = "settle", s = E.Cubic, d = D.InOut, marker = "End" },
 }
 local T_CONTACT = 1.60
@@ -254,6 +265,10 @@ local function newKfsTrack(char: Model)
 		conn = RunService.PreSimulation:Connect(function(dt)
 			local t0 = self.TimePosition
 			local t1 = math.min(t0 + dt * self.Speed, CLIP_LEN)
+			local fz = tonumber(player:GetAttribute("EH_UANIM_FREEZE"))
+			if fz and t1 > fz then -- стоп-кадр ровно на заданном времени (маркер не срабатывает раньше)
+				t1 = math.max(t0, fz)
+			end
 			self.TimePosition = t1
 			for _, key in ipairs(KEYS) do
 				if key.marker and key.t > t0 and key.t <= t1 and markerEvents[key.marker] then
@@ -335,7 +350,8 @@ end
 
 -- ================= СЦЕНА =================
 local running = false
-local BALL_OFFSET = Vector3.new(0.5, 0, -1.55) -- от HRP в осях персонажа (Y считается от земли)
+local BALL_OFFSET = Vector3.new(0.78, 0, -2.43) -- от HRP в осях персонажа (Y от земли); подобрано замером: в 1.60 с носок
+-- бьющей ноги касается мяча (зазор между стопой и поверхностью мяча ≈ 0)
 
 local function run(camMode)
 	if running then
@@ -407,7 +423,8 @@ local function run(camMode)
 
 	-- кольцо Kaiser вокруг мяча (из Blender, шаблон EH_VFX), если есть
 	local ringSegs = {}
-	local tpl = player:GetAttribute("EH_UANIM_RING") ~= false and RS:FindFirstChild("EH_VFX") and RS.EH_VFX:FindFirstChild("Kaiser_EnergyRing_v1")
+	local vfxOn = player:GetAttribute("EH_UANIM_VFX") ~= false
+	local tpl = vfxOn and player:GetAttribute("EH_UANIM_RING") ~= false and RS:FindFirstChild("EH_VFX") and RS.EH_VFX:FindFirstChild("Kaiser_EnergyRing_v1")
 	local ringNormal = {}
 	if tpl then
 		local ring = tpl:Clone()
@@ -508,8 +525,8 @@ local function run(camMode)
 		player:SetAttribute("EH_UANIM_CONTACT", track.TimePosition)
 		launched = true
 		vel = (look * 70 + Vector3.new(0, 8, 0))
-		trail.Enabled = true
-		hitstopUntil = os.clock() + 0.09 -- короткий hitstop: клип почти стоит 0.09 с
+		trail.Enabled = vfxOn
+		hitstopUntil = os.clock() + 0.09 / math.clamp(tonumber(player:GetAttribute("EH_UANIM_SPEED")) or 1, 0.05, 1) -- короткий hitstop 0.09 с времени клипа
 	end)
 
 	-- Мост Animator → суставы. На этом плейсе (AnimationConstraint-риг + собственная поза-система AbilityTest в
