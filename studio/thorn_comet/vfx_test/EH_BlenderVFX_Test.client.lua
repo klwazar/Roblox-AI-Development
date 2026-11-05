@@ -3,7 +3,7 @@
 -- вращается вокруг настоящего футбольного мяча, затем 0.4 с сжимается к нему и гаснет. Без частиц и взрывов.
 -- Шаблон: ReplicatedStorage.EH_VFX.Kaiser_EnergyRing_v1 (импорт 3D Importer из blender/kaiser_vfx).
 -- НЕ трогает AbilityTest / v23 / BXAnims / BXAnimsV24 / V24CineTest / EH_BallOrbitTest / EH_SpatialVFX_Test / ауры.
--- Запуск в Play: J — спереди, K — 45°, L — сбоку (или кнопки внизу слева).
+-- Запуск в Play: 7 — спереди, 8 — 45°, 9 — сбоку (или кнопки слева, над панелью EH_BallOrbit).
 -- Атрибуты игрока: EH_BVFX = "front"|"45"|"side"; EH_BVFX_FREEZE = t (стоп-кадр на секунде t);
 --   EH_BVFX_SPEED = 0.05..1. Наружу: EH_BVFX_COUNT, EH_BVFX_UPD_MS, EH_BVFX_FPS.
 local Players = game:GetService("Players")
@@ -291,7 +291,7 @@ local function safeRun(view)
 	end
 end
 
-do -- панель внизу слева (справа — панель EH_SpatialVFX)
+do -- панель слева над панелью EH_BallOrbit (J/K/L заняты ею)
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "EH_BlenderVFXPanel"
 	gui.ResetOnSpawn = false
@@ -299,7 +299,7 @@ do -- панель внизу слева (справа — панель EH_Spati
 	gui.Parent = player:WaitForChild("PlayerGui")
 	local frame = Instance.new("Frame")
 	frame.AnchorPoint = Vector2.new(0, 1)
-	frame.Position = UDim2.new(0, 16, 1, -16)
+	frame.Position = UDim2.new(0, 16, 1, -186)
 	frame.Size = UDim2.fromOffset(210, 156)
 	frame.BackgroundColor3 = Color3.fromRGB(10, 14, 34)
 	frame.BackgroundTransparency = 0.15
@@ -329,19 +329,19 @@ do -- панель внизу слева (справа — панель EH_Spati
 		Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
 		b.Activated:Connect(cb)
 	end
-	btn("Спереди (J)", function() task.spawn(safeRun, "front") end)
-	btn("Под 45° (K)", function() task.spawn(safeRun, "45") end)
-	btn("Сбоку (L)", function() task.spawn(safeRun, "side") end)
+	btn("Спереди (7)", function() task.spawn(safeRun, "front") end)
+	btn("Под 45° (8)", function() task.spawn(safeRun, "45") end)
+	btn("Сбоку (9)", function() task.spawn(safeRun, "side") end)
 end
 UIS.InputBegan:Connect(function(input, gp)
 	if gp then
 		return
 	end
-	if input.KeyCode == Enum.KeyCode.J then
+	if input.KeyCode == Enum.KeyCode.Seven then
 		task.spawn(safeRun, "front")
-	elseif input.KeyCode == Enum.KeyCode.K then
+	elseif input.KeyCode == Enum.KeyCode.Eight then
 		task.spawn(safeRun, "45")
-	elseif input.KeyCode == Enum.KeyCode.L then
+	elseif input.KeyCode == Enum.KeyCode.Nine then
 		task.spawn(safeRun, "side")
 	end
 end)
